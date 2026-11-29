@@ -144,60 +144,47 @@ const 文本表 = (() => {
 })();
 export const 原包文本 = new Map(文本表.map(项 => [项.编号, 项.文本]));
 // 原包角色表：Character_C.bytes 55B/记录（4B头+3088条）。u8@7=稀有度(3=SSR)、u8@8=属性码(1火2水3风4光5暗)、u8@9=职业码(1攻2守3治4辅5妨——188角色全对照一致)、u32@10=基础生命、基础攻击=u32@18(玩家)或u32@22(部分怪物)取非零、技能组编号=编号×10+1(计算，SkillGroup 组ID规律已证)。
-// 原包ELV：LimitBreak.bytes（TLimitBreakData 族）解析。lvData=lv u8 + 条×5B（条=kind u8 + val u32）至 kind=0 终止；kind1=攻击+val/100%、kind2=生命+val/100%、kind3=解锁技能（val=405xx 编号）。21 档增量按 lv 累计=突破档位（与计算调教面板 系数链同口径）；技能解锁门槛=kind3 条所在 lv（40501-510→lv5、40511-512→lv10、40513-522→lv15、40523-537→lv20，编号块归属=ELV分类块同源）。85 个块（职业×变体）共享同一 21 档序列，按 lv 去重聚合。
+// LoadLimitBreakData 逐记录读取前缀、u16 编号、解锁材料和等级表，每级有五个 (kind u8, val u32) 槽和三个 (id u16, count u16) 材料槽。
 let 解放缓存 = null;
 const 取ELV = () => 解放缓存 ??= (() => {
-    const 按lv = new Map(), 角色技能 = new Map();
-    // TLimitBreakData.id 与 Character_C.limitBreakID（u8@50）关联。id 是 u8、且85个合法块均只出现一次；块内 TLimitBreakLvData=lv u8 + skills(kind u8+val u32)×N，kind3即解锁技能。ToPlayerChar 只取该角色limitBreakID对应的块逐档加入，不能按职业/属性把同类的两个变体都塞给固定队。
-    for (const id of new Set(Array.from({ length: 256 }, (_, 序) => 序))) {
-        const 位 = 解放字节.indexOf(id, 4);
-        if (位 < 4 || 位 + 800 > 解放字节.length) continue;
+    const 视图 = new DataView(解放字节.buffer, 解放字节.byteOffset, 解放字节.byteLength);
+    const 按lv = new Map(), 角色技能 = new Map(), 解锁 = {};
+    let 位 = 0;
+    while (位 < 视图.byteLength) {
+        const 编号 = 视图.getUint16(位 + 4, true);
+        const 材料数 = 视图.getUint32(位 + 6, true);
+        位 += 10 + 材料数 * 10;
+        const 档数 = 视图.getUint32(位, true);
+        位 += 4;
+        if (档数 * 38 > 视图.byteLength - 位) throw new Error(`LimitBreak 等级表越界：${编号}`);
         const 技能 = [];
-        for (let o = 位; o + 6 <= Math.min(解放字节.length, 位 + 800); o++) {
-            const lv = 解放字节[o], kind = 解放字节[o + 1], val = 解放字节[o + 2] | (解放字节[o + 3] << 8) | (解放字节[o + 4] << 16) | (解放字节[o + 5] << 24);
-            if (![5, 10, 15, 20].includes(lv) || kind !== 3 || val < 40501 || val > 40537) continue;
-            技能.push({ lv, 编号: val });
+        for (let 档序 = 0; 档序 < 档数; 档序++) {
+            const lv = 视图.getUint8(位++);
+            const 节点 = [];
+            for (let 槽序 = 0; 槽序 < 5; 槽序++) {
+                const 类型 = 视图.getUint8(位), 值 = 视图.getUint32(位 + 1, true);
+                位 += 5;
+                if (类型 && 值) 节点.push({ 类型, 值 });
+                if (类型 === 3 && 值) {
+                    const 分类 = 值 <= 40510 ? 'profession1' : 值 <= 40512 ? 'common' : 值 <= 40522 ? 'element' : 'profession2';
+                    解锁[分类] ??= lv;
+                }
+            }
+            位 += 3 * 4;
+            if (!按lv.has(lv)) 按lv.set(lv, 节点);
+            if (节点[0]?.类型 === 3) 技能.push({ lv, 编号: 节点[0].值 });
         }
-        if (技能.length === 4) 角色技能.set(id, 技能);
-    }
-    for (let o = 4; o < 解放字节.length; o++) {
-        const lv = 解放字节[o];
-        if (lv > 20) continue;
-        const 条 = [];
-        let p = o + 1;
-        let ok = true;
-        for (let s = 0; s < 8; s++) {
-            if (p + 5 > 解放字节.length) { ok = false; break; }
-            const kind = 解放字节[p], val = 解放字节[p + 1] | (解放字节[p + 2] << 8) | (解放字节[p + 3] << 16) | (解放字节[p + 4] << 24);
-            if (kind === 0 && val === 0) break;
-            const 合 = ((kind === 1 || kind === 2) && val <= 1000) || (kind === 3 && val >= 40501 && val <= 40537);
-            if (!合) { ok = false; break; }
-            条.push([kind, val >>> 0]);
-            p += 5;
-        }
-        if (ok && 条.length) {
-            const 串 = 条.map(c => c.join("-")).join(",");
-            if (!按lv.has(lv)) 按lv.set(lv, new Set());
-            按lv.get(lv).add(串);
-        }
+        角色技能.set(编号, 技能);
     }
     let 生 = 0, 攻 = 0;
-    const 突破档位 = [], 解锁计数 = {};
+    const 突破档位 = [];
     for (let lv = 0; lv <= 20; lv++) {
-        const 模 = [...(按lv.get(lv) || [""])][0].split(",").filter(Boolean);
-        for (const c of 模) {
-            const [k, v] = c.split("-").map(Number);
-            switch (k) {
-                case 3: { const 类 = v <= 40510 ? "profession1" : v <= 40512 ? "common" : v <= 40522 ? "element" : "profession2"; (解锁计数[类] = 解锁计数[类] || {})[lv] = (解锁计数[类][lv] || 0) + 1; break; }
-                case 2: 生 += v / 100; break;
-                case 1: 攻 += v / 100; break;
-            }
+        for (const { 类型, 值 } of 按lv.get(lv) || []) {
+            if (类型 === 1) 攻 += 值;
+            if (类型 === 2) 生 += 值;
         }
-        突破档位.push({ 等级: lv, 生命百分比: Math.round(生 * 100) / 100, 攻击百分比: Math.round(攻 * 100) / 100 });
+        突破档位.push({ 等级: lv, 生命百分比: 生 / 100, 攻击百分比: 攻 / 100 });
     }
-    // 门槛=众数 lv（85 块（职业×变体）真模式计数；假阳性散落各 lv 计数低）。
-    const 解锁 = {};
-    for (const [类, 计] of Object.entries(解锁计数)) 解锁[类] = Number(Object.entries(计).sort((a, b) => b[1] - a[1])[0][0]);
     return { 突破档位, 技能解锁: 解锁, 角色技能 };
 })();
 const 属性码表 = ['无', '火', '水', '风', '光', '暗'];
@@ -209,7 +196,7 @@ function 取角色表() { return 角色表缓存 ??= (() => {
     for (let o = 4; o + 55 <= 角色字节.length; o += 55) {
         const 编号 = 角色字节[o] | (角色字节[o + 1] << 8);
         const 读32 = 偏 => 角色字节[o + 偏] | (角色字节[o + 偏 + 1] << 8) | (角色字节[o + 偏 + 2] << 16) | (角色字节[o + 偏 + 3] << 24);
-        表.set(编号, { 编号, 稀有度: 角色字节[o + 7], 属性: 角色字节[o + 8], 职业: 角色字节[o + 9], 基础生命: 读32(10) >>> 0, 基础攻击: (读32(18) >>> 0) || (读32(22) >>> 0), 技能组编号: 编号 * 10 + 1, 潜力类型码: 角色字节[o + 49], 突破类型码: 角色字节[o + 50], 登场角色: 角色字节[o + 2] | (角色字节[o + 3] << 8), 记录偏移: o });
+        表.set(编号, { 编号, 稀有度: 角色字节[o + 7], 属性: 角色字节[o + 8], 职业: 角色字节[o + 9], 基础生命: 读32(10) >>> 0, 基础攻击: (读32(18) >>> 0) || (读32(22) >>> 0), 技能组编号: 编号 * 10 + 1, 潜力类型码: 角色字节[o + 49], 突破类型码: 角色字节[o + 50] | (角色字节[o + 51] << 8), 登场角色: 角色字节[o + 2] | (角色字节[o + 3] << 8), 记录偏移: o });
     }
     return 表;
 })(); }
