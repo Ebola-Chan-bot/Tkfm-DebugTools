@@ -31,15 +31,15 @@ for (const 单位 of 角色目录) {
 const 补充目录 = 路径.join(根目录, '角色头像补充');
 const 补充文件 = (await 文件系统.readdir(补充目录).catch(() => [])).filter(文件 => 文件.endsWith('.webp'));
 for (const 文件 of 补充文件) await 文件系统.copyFile(路径.join(补充目录, 文件), 路径.join(输出, '角色头像', 文件));
-// 关卡首领头像自动补拷：关卡列表的登场角色可能不在188玩家目录（如试玩训练人偶10922），此前靠手工放 dist 会被整目录重建删掉致破图；按关卡列表逐关检查，缺的从 tenkaassist 头像库补拷并入缓存指纹，两源都没有则显式报错不静默漏图。
+// 关卡首领及试玩角色头像自动补拷：关卡列表的登场角色可能不在188玩家目录（如试玩训练人偶10922），此前靠手工放 dist 会被整目录重建删掉致破图；按关卡列表逐关检查，缺的从 tenkaassist 头像库补拷并入缓存指纹，两源都没有则显式报错不静默漏图。
 const { 关卡列表 } = await import('./关卡数据.mjs');
 const 关卡头像文件 = [];
-for (const 关卡 of 关卡列表) {
-    const 文件名 = 路径.basename(关卡.头像 || '');
+for (const 关卡 of 关卡列表) for (const 头像 of [关卡.头像, 关卡.试玩头像]) {
+    const 文件名 = 路径.basename(头像 || '');
     if (!文件名) continue;
     const 目标 = 路径.join(输出, '角色头像', 文件名);
     try { await 文件系统.access(目标); } catch {
-        await 文件系统.copyFile(路径.join(头像源目录, 文件名), 目标).catch(() => { throw new Error(`关卡${关卡.编号}首领头像 ${文件名} 在 tenkaassist 头像库与角色头像补充目录均缺失`); });
+        await 文件系统.copyFile(路径.join(头像源目录, 文件名), 目标).catch(() => { throw new Error(`关卡${关卡.编号}镜面头像 ${文件名} 在 tenkaassist 头像库与角色头像补充目录均缺失`); });
     }
     if (!关卡头像文件.includes(`角色头像/${文件名}`) && !补充文件.includes(文件名) && !角色目录.some(单位 => `cs${单位.编号}_0_0.webp` === 文件名)) 关卡头像文件.push(`角色头像/${文件名}`);
 }
