@@ -152,14 +152,14 @@ export function 求值敌方条件(条件, 上下文) {
     }
 }
 
-const 回合位门条件 = new Set([2, 12, 34, 36, 38, 42]);
+const 回合位门条件 = new Set([2, 12, 34, 36, 38, 42, 60, 61, 62]);
 const 整场位门条件 = new Set([3, 23, 32]);
 const 触发模式行位门条件 = new Set([83, 84, 98, 100, 101]);
 
 export function 匹配敌方规则(规则, 上下文) {
     const 条件 = 规则.条件.filter(项 => 项.编号 !== 0);
     if (!条件.length) return true;
-    // checkCondition 的条件2及12/34/36/38/42固定进入 get_TurnUseSkill 当前行位门，条件3/23/32查HasUseSkill当前行。条件23自0x21986cc进入血线比较，0x2198790在比较成功后跳0x2198a38，0x2198a4c发现当前行已用则返回假。83/84与98/100/101经chkIsCanUseSkill按触发模式选行位：1查本回合、2查整场。
+    // checkCondition 的条件2及12/34/36/38/42固定进入 get_TurnUseSkill 当前行位门，条件3/23/32查HasUseSkill当前行。条件60/61/62在0x2198e48比较行动次数后，同样经0x21998c8～0x21998f4调用chkIsCanUseSkill检查本回合当前行。条件23自0x21986cc进入血线比较，0x2198790在比较成功后跳0x2198a38，0x2198a4c发现当前行已用则返回假。83/84与98/100/101经chkIsCanUseSkill按触发模式选行位：1查本回合、2查整场。
     const 结果 = 条件.map(项 => {
         if (回合位门条件.has(项.编号) && ((上下文.单位.AI状态?.本回合已用位 || 0) & (1 << 规则.槽位)) !== 0) return false;
         if (整场位门条件.has(项.编号) && ((上下文.单位.AI状态?.已用位 || 0) & (1 << 规则.槽位)) !== 0) return false;
