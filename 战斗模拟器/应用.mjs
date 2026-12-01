@@ -602,7 +602,7 @@ function ELv选择(单位, 标签) {
 }
 
 function 养成摘要(养成) {
-    return `Lv ${养成.普通等级 ?? 普通等级最高} · ELV ${养成.ELV突破等级 ?? 0} · 潜力 ${养成.潜力等级 ?? 12} · ${养成.星级 ?? 3}星 · 羁绊 ${养成.羁绊 ?? 5} · 调教 ${养成.调教 ?? 3}${养成.解放 ? ` · 解放 ${养成.解放}` : ''}${养成.ELv技能?.length ? ` · ELv ${养成.ELv技能.length}项` : ''}`;
+    return `Lv ${养成.普通等级 ?? 普通等级最高} · ELV ${养成.ELV突破等级 ?? 0} · 潜力 ${养成.潜力等级 ?? 12} · ${养成.星级 ?? 获取真实角色(养成.编号)?.初始星等 ?? 3}星 · 羁绊 ${养成.羁绊 ?? 5} · 调教 ${养成.调教 ?? 3}${养成.解放 ? ` · 解放 ${养成.解放}` : ''}${养成.ELv技能?.length ? ` · ELv ${养成.ELv技能.length}项` : ''}`;
 }
 
 // 本场养成速览读的是战斗配置或战斗状态里的队伍快照，因此之后改角色池养成或换新编队都不会影响已打记录显示的潜力。
@@ -628,7 +628,7 @@ function 养成单位名(单位) {
 
 // 行内潜力已由潜力徽章单独展示，因此明细文字剔除潜力一项，完整养成仍可在角色详情弹窗查看。
 function 养成明细(单位) {
-    const 项 = [`节点 ${(单位.潜力节点 || []).filter(Boolean).length}/6`, `Lv ${单位.普通等级 ?? 普通等级最高}`, `ELV ${单位.ELV突破等级 ?? 0}`, `${单位.星级 ?? 3}星`, `羁绊 ${单位.羁绊 ?? 5}`, `调教 ${单位.调教 ?? 3}`, 单位.解放 ? `解放 阶段${单位.解放}` : '未解放'];
+    const 项 = [`节点 ${(单位.潜力节点 || []).filter(Boolean).length}/6`, `Lv ${单位.普通等级 ?? 普通等级最高}`, `ELV ${单位.ELV突破等级 ?? 0}`, `${单位.星级 ?? 获取真实角色(单位.编号)?.初始星等 ?? 3}星`, `羁绊 ${单位.羁绊 ?? 5}`, `调教 ${单位.调教 ?? 3}`, 单位.解放 ? `解放 阶段${单位.解放}` : '未解放'];
     if (单位.ELv技能?.length) 项.push(`ELv ${单位.ELv技能.length}项`);
     return 项.join(' · ');
 }
@@ -811,7 +811,7 @@ function 渲染角色池() {
 function 打开角色编辑器(编号 = null) {
     新增角色中 = 编号 === null;
     if (新增角色中) {
-        if (玩家角色池.length >= 真实角色目录.length) throw new Error('全部 SSR 角色都已在角色池中');
+        if (玩家角色池.length >= 真实角色目录.length) throw new Error('全部已支持角色都已在角色池中');
         构建角色候选();
         const 候选 = 真实角色目录.find(单位 => !玩家角色池.some(项 => 项.编号 === 单位.编号));
         角色编辑草稿 = { ...新建池角色(候选.编号), 角色输入: `${候选.编号} ${候选.全名}` };
@@ -827,14 +827,15 @@ function 打开角色编辑器(编号 = null) {
 function 渲染角色编辑表单() {
     const 单位 = 角色编辑草稿;
     const 档案 = 获取真实角色(单位.编号);
+    const 星级选项 = Array.from({ length: 6 - 档案.初始星等 }, (_, 序) => 档案.初始星等 + 序);
     查('#角色编辑标题').textContent = `${档案.全名} · ${新增角色中 ? '新角色' : '养成编辑'}`;
     查('#角色编辑表').innerHTML = `
     <div class="编辑网格">
-        <label class="角色选择" data-label="角色"><input data-field="角色输入" data-text type="text" list="角色候选" maxlength="100" value="${转义(单位.角色输入)}" aria-label="角色" placeholder="搜索 SSR 名称或编号" autocomplete="off" ${新增角色中 ? '' : 'disabled'}></label>
+        <label class="角色选择" data-label="角色"><input data-field="角色输入" data-text type="text" list="角色候选" maxlength="100" value="${转义(单位.角色输入)}" aria-label="角色" placeholder="搜索角色名称或编号" autocomplete="off" ${新增角色中 ? '' : 'disabled'}></label>
         <label data-label="普通等级"><input data-field="普通等级" type="number" min="${普通等级最低}" max="${普通等级最高}" step="1" value="${单位.普通等级 ?? 普通等级最高}" aria-label="普通等级"></label>
         <label data-label="ELV突破"><input data-field="ELV突破等级" type="number" min="0" max="${ELV突破档位.at(-1).等级}" step="1" value="${单位.ELV突破等级 ?? 0}" aria-label="ELV突破等级" title="突破要求60级及潜力5满或6以上"></label>
         <label data-label="羁绊"><select data-field="羁绊" aria-label="羁绊">${[1, 2, 3, 4, 5].map(档 => `<option ${档 === 单位.羁绊 ? 'selected' : ''}>${档}</option>`).join('')}</select></label>
-        <label data-label="星级"><select data-field="星级" aria-label="星级">${[3, 4, 5].map(星 => `<option ${星 === 单位.星级 ? 'selected' : ''}>${星}</option>`).join('')}</select></label>
+        <label data-label="星级"><select data-field="星级" aria-label="星级">${星级选项.map(星 => `<option ${星 === 单位.星级 ? 'selected' : ''}>${星}</option>`).join('')}</select></label>
         <label data-label="调教"><select data-field="调教" aria-label="调教">${调教加成.map((增加, 档) => `<option value="${档}" ${档 === 单位.调教 ? 'selected' : ''}>${档}</option>`).join('')}</select></label>
         ${解放选择(单位, '角色编辑')}
         <div class="面板结果" data-label="生命"><output data-panel-stat="生命上限" aria-label="生命"></output></div>
@@ -1408,7 +1409,7 @@ function 角色详情(位置) {
     if (是否固定队关卡(配置.关卡) && 配置.固定队编号 && 配置.队伍.some(单位 => 单位.编号 === 角色编辑草稿?.编号)) throw new Error('试玩关卡的固定队员养成不允许修改');
     if (!角色编辑草稿) return;
     const 读取 = 读取角色编辑输入();
-    if (!获取真实角色(读取.编号)) throw new Error('请先选择有效的 SSR 角色');
+    if (!获取真实角色(读取.编号)) throw new Error('请先选择有效的已支持角色');
     if (新增角色中 && 玩家角色池.some(项 => 项.编号 === 读取.编号)) throw new Error('此角色已在角色池中，请直接在列表里编辑');
     const 新池 = 更新池角色(玩家角色池, 读取);
     保存玩家数据(新池);
