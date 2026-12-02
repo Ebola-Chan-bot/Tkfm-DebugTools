@@ -12,7 +12,18 @@ const 数字 = 数值 => Math.floor(数值).toLocaleString('zh-CN');
 const 简数 = 数值 => Math.abs(数值) >= 1e8 ? `${(数值 / 1e8).toFixed(2)} 亿` : Math.abs(数值) >= 1e4 ? `${(数值 / 1e4).toFixed(2)} 万` : 数字(数值);
 const 角色头像地址 = 编号 => `./角色头像/cs${编号}_0_0.webp`;
 const 职业像 = (职业, 编号, 名称 = 职业) => `<img class="职业像 ${转义(职业)}" src="${角色头像地址(编号)}" width="34" height="38" alt="${转义(名称)}" title="${转义(名称)}" loading="lazy" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><span class="职业像 头像回退 ${转义(职业)}" hidden aria-label="${转义(名称)}">${转义(String(名称).slice(0, 1))}</span>`;
-const 关卡存档键 = 关卡 => `${关卡}-战斗存档`;
+const 旧共享存档键 = 关卡 => `${关卡}-战斗存档`;
+const 页面会话键 = 'TKFM-页面会话';
+const 页面会话 = (() => {
+    try {
+        const 已有 = sessionStorage.getItem(页面会话键);
+        if (已有) return 已有;
+        const 新建 = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        sessionStorage.setItem(页面会话键, 新建);
+        return 新建;
+    } catch { return `临时-${Date.now()}-${Math.random().toString(36).slice(2)}`; }
+})();
+const 关卡存档键 = 关卡 => `TKFM-页面-${页面会话}-${关卡}-战斗存档`;
 // 旧名称键迁移：名称 value 时代三个关卡共用/按名存盘，数字编号协议后一律按编号键；旧记录按其内容里的配置.关卡归位（共用槽可能存的是任意关卡的记录），目标键已有内容则不覆盖
 for (const 旧键 of ['颠倒镜-战斗存档', '夏日尾声-战斗存档', '爱你至死不渝SP-战斗存档']) {
     const 旧文 = localStorage.getItem(旧键);
@@ -20,11 +31,19 @@ for (const 旧键 of ['颠倒镜-战斗存档', '夏日尾声-战斗存档', '�
     let 编号 = null;
     try { 编号 = JSON.parse(旧文)?.配置?.关卡 ?? null; } catch {}
     if (!Number.isInteger(编号)) 编号 = { '颠倒镜-战斗存档': 15249, '夏日尾声-战斗存档': 60155, '爱你至死不渝SP-战斗存档': 60161 }[旧键];
-    if (localStorage.getItem(关卡存档键(编号)) === null) localStorage.setItem(关卡存档键(编号), 旧文);
+    if (localStorage.getItem(旧共享存档键(编号)) === null) localStorage.setItem(旧共享存档键(编号), 旧文);
 }
 const 角色池存档键 = 'TKFM-玩家角色池';
 const 玩家编队存档键 = 'TKFM-玩家编队';
 const 随机设置键 = 'TKFM-手动选择随机分支';
+const 会话关卡键 = 'TKFM-当前关卡';
+const 地址关卡 = Number(new URL(location.href).searchParams.get('stage'));
+const 会话关卡 = (() => { try { return Number(sessionStorage.getItem(会话关卡键)); } catch { return 0; } })();
+const 共享关卡 = Number(localStorage.getItem('TKFM-当前关卡'));
+const 初始关卡 = [地址关卡, 会话关卡, 共享关卡].find(编号 => 关卡列表.some(项 => 项.编号 === 编号)) ?? 15249;
+// 页面地址和标签页会话共同保持本页关卡；共享上次关卡只用于没有显式页面状态的新标签，刷新不能跟随另一个标签的切换。
+if (地址关卡 !== 初始关卡) history.replaceState(null, '', `${location.pathname}?stage=${初始关卡}`);
+try { sessionStorage.setItem(会话关卡键, String(初始关卡)); } catch {}
 let 玩家角色池 = [];
 let 玩家编队 = [];
 let 角色编辑草稿 = null;
@@ -33,10 +52,10 @@ let 玩家数据就绪 = false;
 let 全局手动随机 = (() => {
     const 已存 = localStorage.getItem(随机设置键);
     if (已存 !== null) return 已存 === 'true';
-    try { return Boolean(JSON.parse(localStorage.getItem(关卡存档键(Number(localStorage.getItem('TKFM-当前关卡')) || 15249)))?.手动随机); }
+    try { return Boolean(JSON.parse(localStorage.getItem(旧共享存档键(Number(localStorage.getItem('TKFM-当前关卡')) || 15249)))?.手动随机); }
     catch { return false; }
 })();
-let 配置 = { ...创建关卡配置(Number(localStorage.getItem('TKFM-当前关卡')) || 15249), 手动随机: 全局手动随机 };
+let 配置 = { ...创建关卡配置(初始关卡), 手动随机: 全局手动随机 };
 let 操作列表 = [];
 let 游标 = 0;
 let 状态 = null; // 未开始；顶层不建战斗（配置只含原包推导的关卡事实与玩家队伍），载入记录或应用编队后才有状态
@@ -87,10 +106,17 @@ function 战斗记录() {
     return { 关卡: 当前关卡(配置).编号, 队伍: 可读队伍, 操作列表: 可读操作, 游标, 未开始: !状态, 随机种子: 配置.随机种子 ?? null, 手动随机: 全局手动随机 };
 }
 
+let 当前存档原文 = null;
+
 function 存档() {
     try {
-        localStorage.setItem(关卡存档键(当前关卡(配置).编号), JSON.stringify(战斗记录()));
+        const 键 = 关卡存档键(当前关卡(配置).编号);
+        const 新原文 = JSON.stringify(战斗记录());
+        // 战斗存档按标签页会话与关卡隔离，另一标签的写入不会改变本页的记录或当前关卡。
+        localStorage.setItem(键, 新原文);
+        当前存档原文 = 新原文;
         localStorage.setItem('TKFM-当前关卡', 当前关卡(配置).编号);
+        try { sessionStorage.setItem(会话关卡键, String(当前关卡(配置).编号)); } catch {}
         查('#保存状态').textContent = '已保存';
     } catch { 查('#保存状态').textContent = '存储不可用'; }
 }
@@ -115,7 +141,7 @@ function 保存玩家数据(角色池 = 玩家角色池, 引用 = 玩家编队) 
 }
 
 function 初始化玩家数据(关卡) {
-    const 当前记录 = localStorage.getItem(关卡存档键(关卡));
+    const 当前记录 = localStorage.getItem(关卡存档键(关卡)) ?? localStorage.getItem(旧共享存档键(关卡));
     let 当前存档 = null;
     try { 当前存档 = 当前记录 ? JSON.parse(当前记录) : null; } catch {}
     const 草稿原文 = sessionStorage.getItem('TKFM-待迁移角色草稿');
@@ -129,7 +155,7 @@ function 初始化玩家数据(关卡) {
     }
     if (已存池) 玩家角色池 = 已存池;
     else {
-        const 原记录 = Object.fromEntries(关卡列表.map(关卡 => [关卡.编号, localStorage.getItem(关卡存档键(关卡.编号))]).filter(([, 内容]) => 内容));
+        const 原记录 = Object.fromEntries(关卡列表.map(关卡 => [关卡.编号, localStorage.getItem(旧共享存档键(关卡.编号))]).filter(([, 内容]) => 内容));
         if (Object.keys(原记录).length || 原草稿?.length) {
             try { localStorage.setItem(`TKFM-角色池迁移前备份-${Date.now()}`, JSON.stringify({ 原记录, 草稿: 原草稿 })); } catch {}
             for (const 单位 of 当前存档?.队伍 ?? 当前存档?.配置?.队伍 ?? []) {
@@ -343,7 +369,9 @@ function 关闭归档面板() {
 
 function 载入本地记录(关卡) {
     const 键 = 关卡存档键(关卡);
-    const 已存 = localStorage.getItem(键);
+    // 本标签已有独立记录时只读它；否则把旧的共享记录作为首次打开的只读来源，后续保存只写本标签，不回写共享槽。
+    const 已存 = localStorage.getItem(键) ?? localStorage.getItem(旧共享存档键(关卡));
+    当前存档原文 = 已存;
     const 最近备份键 = localStorage.getItem(`${键}-最近旧模型备份`);
     const 切换备份键 = localStorage.getItem(`${键}-最近编队切换备份`);
     旧记录备份 = (切换备份键 && localStorage.getItem(切换备份键)) || (最近备份键 && localStorage.getItem(最近备份键)) || localStorage.getItem(`${键}-真实角色修正前备份`);
@@ -423,13 +451,14 @@ function 分组行动日志(列表) {
 // 归档行动记录按“行动/敌方/结算”分组折叠：父行是行动或结算本身，紧随其后的伤害、治疗、机制等记录收纳为子行，点击父行才展开；首个行动之前的开场机制行保持直接可见。
 function 归档行动日志(列表, 配置源 = 配置) {
     if (!列表.length) return '<tr><td class="无记录" colspan="4">暂无结算记录</td></tr>';
+    const 日志数值 = 项 => 项.数值 === null ? '—' : `${数字(项.数值)}${项.削盾 > 0 ? ` · 削盾 ${数字(项.削盾)}` : ''}`;
     // 日志类别存的是枚举数值（系统820/机制821/行动825…），显示与 CSS 着色一律经 枚举名 反查成中文签。
-    const 单行 = (项, 类 = '', 属性 = '') => `<tr${类 ? ` class="${类}"` : ''}${属性}><td>${项.回合}</td><td><span class="事件签 ${转义(枚举名(项.类别))}">${转义(枚举名(项.类别))}</span></td><td>${转义(行动说明(项.内容, 配置源))}</td><td>${项.数值 === null ? '—' : 数字(项.数值)}</td></tr>`;
+    const 单行 = (项, 类 = '', 属性 = '') => `<tr${类 ? ` class="${类}"` : ''}${属性}><td>${项.回合}</td><td><span class="事件签 ${转义(枚举名(项.类别))}">${转义(枚举名(项.类别))}</span></td><td>${转义(行动说明(项.内容, 配置源))}</td><td>${日志数值(项)}</td></tr>`;
     const 组 = 分组行动日志(列表);
     return 组.map((段, 序) => {
         if (!段.父) return 段.子.map(项 => 单行(项)).join('');
         const 计数 = 段.子.length ? `<span class="效果数">${段.子.length}项效果</span>` : '';
-        const 父行 = `<tr class="归档父行${段.子.length ? ' 有子' : ''}" data-归档组="${序}"${段.子.length ? ' role="button" tabindex="0" aria-expanded="false" title="点击展开/收起该行动的后续结算"' : ''}><td>${段.父.回合}</td><td><span class="事件签 ${转义(枚举名(段.父.类别))}">${转义(枚举名(段.父.类别))}</span></td><td>${转义(行动说明(段.父.内容, 配置源))}${计数}</td><td>${段.父.数值 === null ? '—' : 数字(段.父.数值)}</td></tr>`;
+        const 父行 = `<tr class="归档父行${段.子.length ? ' 有子' : ''}" data-归档组="${序}"${段.子.length ? ' role="button" tabindex="0" aria-expanded="false" title="点击展开/收起该行动的后续结算"' : ''}><td>${段.父.回合}</td><td><span class="事件签 ${转义(枚举名(段.父.类别))}">${转义(枚举名(段.父.类别))}</span></td><td>${转义(行动说明(段.父.内容, 配置源))}${计数}</td><td>${日志数值(段.父)}</td></tr>`;
         return 父行 + 段.子.map(项 => 单行(项, '归档子行', ` data-归档组子="${序}" hidden`)).join('');
     }).join('');
 }
@@ -488,7 +517,7 @@ function 渲染关卡() {
     查('#敌方队伍').innerHTML = 状态.敌人.map(单位 => {
         const 可选择 = 可选.some(项 => 项.位置 === 单位.位置);
         const 标签 = [单位.生命 <= 0 ? '击破' : 单位.已行动 ? '已行动' : '待行动', 加成(单位, 枚举.嘲讽) > 0 ? '嘲讽' : '', 单位.防御 || 加成(单位, 枚举.防御) > 0 ? '防御' : '', 加成(单位, 枚举.锁血) > 0 ? '锁血' : ''].filter(Boolean).join(' · ');
-        return `<div class="敌人卡" role="button" tabindex="${可选择 ? '0' : '-1'}" data-enemy="${单位.位置}" aria-pressed="${攻击目标 === 单位.位置}" aria-label="攻击目标 ${转义(单位.名称)}" title="${转义(`生命 ${数字(单位.生命)} / ${数字(单位.生命上限)}；攻击 ${数字(当前攻击(单位))}`)}"><span class="敌人卡标题"><strong>${转义(单位.名称)}</strong><span class="敌人卡标题工具"><small>${单位.位置 + 1}</small><button type="button" class="图标按钮" data-enemy-detail="${单位.位置}" title="${转义(单位.名称)}状态详情" aria-label="${转义(单位.名称)}状态详情"><i data-lucide="ellipsis"></i></button></span></span><button type="button" class="敌人卡选择" data-enemy-select="${单位.位置}" ${可选择 ? '' : 'disabled'} aria-label="选择攻击目标 ${转义(单位.名称)}"><span>${数字(单位.生命)} / ${数字(单位.生命上限)}</span><span class="生命轨"><span style="width:${Math.max(0, 单位.生命 / 单位.生命上限 * 100)}%"></span></span><small>攻击 ${简数(当前攻击(单位))}</small><small>${标签}</small></button></div>`;
+        return `<div class="敌人卡" role="button" tabindex="${可选择 ? '0' : '-1'}" data-enemy="${单位.位置}" aria-pressed="${攻击目标 === 单位.位置}" aria-label="攻击目标 ${转义(单位.名称)}" title="${转义(`生命 ${数字(单位.生命)} / ${数字(单位.生命上限)}；护盾 ${数字(当前护盾(单位))}；攻击 ${数字(当前攻击(单位))}`)}"><span class="敌人卡标题"><strong>${转义(单位.名称)}</strong><span class="敌人卡标题工具"><small>${单位.位置 + 1}</small><button type="button" class="图标按钮" data-enemy-detail="${单位.位置}" title="${转义(单位.名称)}状态详情" aria-label="${转义(单位.名称)}状态详情"><i data-lucide="ellipsis"></i></button></span></span><button type="button" class="敌人卡选择" data-enemy-select="${单位.位置}" ${可选择 ? '' : 'disabled'} aria-label="选择攻击目标 ${转义(单位.名称)}"><span>${数字(单位.生命)} / ${数字(单位.生命上限)}</span><span class="生命轨"><span style="width:${Math.max(0, 单位.生命 / 单位.生命上限 * 100)}%"></span></span><small>护盾 ${数字(当前护盾(单位))}</small><small>攻击 ${简数(当前攻击(单位))}</small><small>${标签}</small></button></div>`;
     }).join('');
 }
 
@@ -506,6 +535,7 @@ function 渲染未开战() {
     查('#首领生命').textContent = '— / —';
     查('#首领比例').textContent = '0.00%';
     查('#首领生命条').style.width = '0%';
+    查('#首领护盾').textContent = '0';
     查('#首领状态').innerHTML = '';
     查('#总伤害').textContent = '0';
     查('#本回合回复').textContent = '0';
@@ -536,6 +566,7 @@ function 渲染战场() {
     查('#首领生命').textContent = `${配置.敌人?.length > 1 ? '敌方合计 ' : ''}${数字(总生命)} / ${数字(总上限)}`;
     查('#首领比例').textContent = `${比例.toFixed(2)}%`;
     查('#首领生命条').style.width = `${比例}%`;
+    查('#首领护盾').textContent = 数字(状态.敌人.reduce((合计, 单位) => 合计 + 当前护盾(单位), 0));
     // 标记/计数键从授予技能（26629 命定之人、26607 过从甚密）的解析产物取，代码只存技能编号不存名称字符串。
     const 命定键 = 原包机制.技能[26629].效果.标记;
     const 过从甚密键 = 原包机制.技能[26607].效果.键;
@@ -567,7 +598,7 @@ function 渲染战场() {
         const 状态条 = 单位.生命 <= 0 ? '倒下' : 动作状态.控制.length ? 动作状态.控制.join(' · ') : 单位.防御 ? '防御中' : 单位.已行动 ? '已行动' : '待行动';
         const 全名 = 单位.全名 || 获取真实角色(单位.编号)?.全名 || 单位.名称;
         const 关卡标记 = 配置.关卡 === 60161 ? (单位.状态标记 || []).map(项 => `<span>${转义(效果文本(项.标记))}${项.层数 > 1 ? ` ${项.层数}` : ''}</span>`).join('') : ''; // 标记是语义码，直接转义会显示裸编号（如100004），须经 效果文本 反查成《命定之人》等语义名。
-        return `<article class="角色卡 ${类名}" data-unit="${单位.位置}"><div class="角色卡头"><span class="站位标">${String(单位.位置 + 1).padStart(2, '0')} ${单位.位置 === 0 ? ' / 队长' : ''}</span><button class="图标按钮" data-detail="${单位.位置}" title="${转义(全名)}状态与技能" aria-label="${转义(全名)}状态与技能"><i data-lucide="ellipsis"></i></button></div><div class="角色名行">${职业像(单位.职业, 单位.编号, 全名)}<div><h3 class="角色姓名">${转义(全名)}</h3><div class="角色属性">${转义(属性名(单位.属性))} · ${转义(职业名(单位.职业))} · 羁绊 ${单位.羁绊}</div></div></div><div class="角色血量"><span>${数字(单位.生命)}</span><span class="比例">${百分比.toFixed(0)}%</span></div><div class="生命轨"><div style="width:${百分比}%;${百分比 < 30 ? 'background:var(--红)' : ''}"></div></div><div class="角色参数"><div><span>当前攻击</span><strong>${简数(当前攻击(单位))}</strong></div><div><span>有效护盾</span><strong>${简数(当前护盾(单位))}</strong></div></div><div class="角色状态"><span>${状态条}</span>${单位.冷却剩余 ? `<span>CD ${单位.冷却剩余}</span>` : '<span>必杀就绪</span>'}${单位.计数.守护 ? `<span>守护 ${单位.计数.守护}</span>` : ''}${关卡标记}</div><div class="动作栏"><button data-action="普攻" data-position="${单位.位置}" ${可行动 && 动作状态.可攻击 ? '' : 'disabled'} title="${动作状态.可攻击 ? '普攻' : '受控，无法攻击'}">普攻</button><button data-action="必杀" data-position="${单位.位置}" ${可行动 && 动作状态.可必杀 ? '' : 'disabled'} title="${动作状态.控制.length ? '受控或沉默，无法施放必杀' : 单位.冷却剩余 ? `冷却 ${单位.冷却剩余} 回合` : '必杀'}">${单位.冷却剩余 ? `CD ${单位.冷却剩余}` : '必杀'}</button><button data-action="防御" data-position="${单位.位置}" ${可行动 && !动作状态.跳过 ? '' : 'disabled'} title="${动作状态.跳过 ? '受控，本次行动自动待机' : '防御'}" aria-label="${转义(单位.名称)}防御"><i data-lucide="shield"></i></button></div></article>`;
+        return `<article class="角色卡 ${类名}" data-unit="${单位.位置}"><div class="角色卡头"><span class="站位标">${String(单位.位置 + 1).padStart(2, '0')} ${单位.位置 === 0 ? ' / 队长' : ''}</span><button class="图标按钮" data-detail="${单位.位置}" title="${转义(全名)}状态与技能" aria-label="${转义(全名)}状态与技能"><i data-lucide="ellipsis"></i></button></div><div class="角色名行">${职业像(单位.职业, 单位.编号, 全名)}<div><h3 class="角色姓名">${转义(全名)}</h3><div class="角色属性">${转义(属性名(单位.属性))} · ${转义(职业名(单位.职业))} · 羁绊 ${单位.羁绊}</div></div></div><div class="角色血量"><span>${数字(单位.生命)}</span><span class="比例">${百分比.toFixed(0)}%</span></div><div class="生命轨"><div style="width:${百分比}%;${百分比 < 30 ? 'background:var(--红)' : ''}"></div></div><div class="角色参数"><div><span>当前攻击</span><strong>${简数(当前攻击(单位))}</strong></div><div><span>当前护盾</span><strong title="${数字(当前护盾(单位))}">${简数(当前护盾(单位))}</strong></div></div><div class="角色状态"><span>${状态条}</span>${单位.冷却剩余 ? `<span>CD ${单位.冷却剩余}</span>` : '<span>必杀就绪</span>'}${单位.计数.守护 ? `<span>守护 ${单位.计数.守护}</span>` : ''}${关卡标记}</div><div class="动作栏"><button data-action="普攻" data-position="${单位.位置}" ${可行动 && 动作状态.可攻击 ? '' : 'disabled'} title="${动作状态.可攻击 ? '普攻' : '受控，无法攻击'}">普攻</button><button data-action="必杀" data-position="${单位.位置}" ${可行动 && 动作状态.可必杀 ? '' : 'disabled'} title="${动作状态.控制.length ? '受控或沉默，无法施放必杀' : 单位.冷却剩余 ? `冷却 ${单位.冷却剩余} 回合` : '必杀'}">${单位.冷却剩余 ? `CD ${单位.冷却剩余}` : '必杀'}</button><button data-action="防御" data-position="${单位.位置}" ${可行动 && !动作状态.跳过 ? '' : 'disabled'} title="${动作状态.跳过 ? '受控，本次行动自动待机' : '防御'}" aria-label="${转义(单位.名称)}防御"><i data-lucide="shield"></i></button></div></article>`;
     }).join('');
     const 结束 = 状态.阶段 === 枚举.结束;
     查('#结局').hidden = !结束;
@@ -1099,7 +1130,7 @@ function 敌方详情(位置) {
     }).join('') + 叠层状态行(单位, true);
     const 夏日字段 = 配置.关卡 === 60155 ? `<dt>夏日层数</dt><dd>${单位.计数?.[原包机制.技能[28788].效果.键] ?? 0}</dd><dt>每回合回血</dt><dd>${(单位.原包触发 || []).some(项 => 项.来源技能 === 28777 && 项.剩余 > 0) ? '2%' : '无'}</dd>` : '';
     const 爱你字段 = 配置.关卡 === 60161 ? `<dt>关卡数据</dt><dd>Stage 60161 · 编组42095 · 技能组422861</dd><dt>阶段AI</dt><dd>${单位.AI状态?.阶段编号 || '待命定之人'}</dd><dt>剩余锁血</dt><dd>${(单位.锁血阈值 || []).map(项 => `${(项.比例 * 100).toFixed(2)}%`).join(' / ') || 枚举.无}</dd>` : '';
-    打开详情(`${单位.位置 + 1} · ${单位.名称} · 敌方状态`, `<p>${转义(单位.全名 || 当前关卡(配置).名称)}</p><dl><dt>当前生命</dt><dd>${数字(单位.生命)} / ${数字(单位.生命上限)}</dd><dt>当前攻击</dt><dd>${数字(当前攻击(单位))}</dd><dt>基础攻击</dt><dd>${数字(单位.攻击)}</dd>${夏日字段}${爱你字段}</dl><p class="敌人状态标记">${转义(标记)}</p><h3>当前效果</h3><div class="表格区"><table><thead><tr><th>效果／状态</th><th>总效果</th><th>层数</th><th>剩余回合</th><th>触发者</th><th>来源技能</th></tr></thead><tbody>${效果 || '<tr><td colspan="6">无</td></tr>'}</tbody></table></div>`);
+    打开详情(`${单位.位置 + 1} · ${单位.名称} · 敌方状态`, `<p>${转义(单位.全名 || 当前关卡(配置).名称)}</p><dl><dt>当前生命</dt><dd>${数字(单位.生命)} / ${数字(单位.生命上限)}</dd><dt>当前护盾</dt><dd>${数字(当前护盾(单位))}</dd><dt>当前攻击</dt><dd>${数字(当前攻击(单位))}</dd><dt>基础攻击</dt><dd>${数字(单位.攻击)}</dd>${夏日字段}${爱你字段}</dl><p class="敌人状态标记">${转义(标记)}</p><h3>当前效果</h3><div class="表格区"><table><thead><tr><th>效果／状态</th><th>总效果</th><th>层数</th><th>剩余回合</th><th>触发者</th><th>来源技能</th></tr></thead><tbody>${效果 || '<tr><td colspan="6">无</td></tr>'}</tbody></table></div>`);
 }
 
 function 角色详情(位置) {
@@ -1114,7 +1145,7 @@ function 角色详情(位置) {
     // ELv 目录里的名称只是前缀（如“攻击者：伤害+”），补上说明才能看出具体数值。
     const ELv名 = (单位.ELv技能 || []).map(编号 => { const 项 = 可用ELv.find(条目 => 条目.编号 === 编号); return 项 ? `${项.名称}（${项.校核说明 || 项.说明 || ''}）` : `#${编号}`; }).join('；') || '未选择';
     const 养成 = `<dt>潜力等级</dt><dd>${单位.潜力等级 ?? '—'}（节点 ${(单位.潜力节点 || []).filter(Boolean).length}/6）</dd><dt>星级 / 调教</dt><dd>${单位.星级 ?? '—'} 星 / 调教 ${单位.调教 ?? '—'}</dd><dt>等级 / ELV突破</dt><dd>Lv ${单位.普通等级 ?? '—'} / ELV ${单位.ELV突破等级 ?? 0}</dd><dt>羁绊 / 解放</dt><dd>${单位.羁绊 ?? '—'} / ${单位.解放 ? `阶段${单位.解放}` : '未解放'}</dd><dt>ELv技能</dt><dd>${转义(ELv名)}</dd><dt>养成摘要</dt><dd>${转义(养成摘要(单位))}</dd>`;
-    打开详情(`${单位.位置 + 1} · ${单位.名称}`, `<p>${转义(单位.全名)}</p><dl><dt>生命上限</dt><dd>${数字(单位.生命上限)}</dd><dt>当前攻击</dt><dd>${数字(当前攻击(单位))}</dd>${汇总}</dl><h3>本场养成快照</h3><dl>${养成}</dl><h3>当前效果</h3><div class="表格区"><table><thead><tr><th>效果／状态</th><th>总效果</th><th>层数</th><th>剩余回合</th><th>触发者</th><th>来源技能</th></tr></thead><tbody>${效果 || '<tr><td colspan="6">无</td></tr>'}</tbody></table></div>`);
+    打开详情(`${单位.位置 + 1} · ${单位.名称}`, `<p>${转义(单位.全名)}</p><dl><dt>生命上限</dt><dd>${数字(单位.生命上限)}</dd><dt>当前护盾</dt><dd>${数字(当前护盾(单位))}</dd><dt>当前攻击</dt><dd>${数字(当前攻击(单位))}</dd>${汇总}</dl><h3>本场养成快照</h3><dl>${养成}</dl><h3>当前效果</h3><div class="表格区"><table><thead><tr><th>效果／状态</th><th>总效果</th><th>层数</th><th>剩余回合</th><th>触发者</th><th>来源技能</th></tr></thead><tbody>${效果 || '<tr><td colspan="6">无</td></tr>'}</tbody></table></div>`);
 }
 
 全查('[data-tab]').forEach(按钮 => 按钮.addEventListener('click', () => 切换视图(按钮.dataset.tab)));
@@ -1153,6 +1184,9 @@ function 角色详情(位置) {
         游标 = 0;
     }
     攻击目标 = 0;
+    const 地址 = new URL(location.href);
+    地址.searchParams.set('stage', String(当前关卡(配置).编号));
+    history.replaceState(null, '', 地址);
     存档(); 渲染战场(); 渲染记录(); 刷新当前视图();
     通知(已归档 ? '已切换关卡，原战斗已存入历史归档' : '已切换关卡');
 }));
@@ -1518,9 +1552,8 @@ window.addEventListener('offline', () => { 查('#离线状态').textContent = '�
 // 关卡选项按关卡列表（原包 StageStr 推导）运行时生成，value=关卡编号；静态名称 value 与数字编号协议不符会使切换抛'未知关卡'
 查('#关卡选择').innerHTML = 关卡列表.map(项 => `<option value="${项.编号}">${转义(项.简称 ? `${项.简称} · ` : '')}${转义(项.名称)}${项.场次标注 ? `（${转义(项.场次标注)}）` : ''}</option>`).join('');
 try {
-    const 上次关卡 = Number(localStorage.getItem('TKFM-当前关卡')) || 15249;
-    初始化玩家数据(上次关卡);
-    载入本地记录(上次关卡);
+    初始化玩家数据(初始关卡);
+    载入本地记录(初始关卡);
 } catch (错误) { 通知(`记录未恢复：${用户错误(错误)}`, true); }
 渲染战场();
 渲染记录();
