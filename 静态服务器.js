@@ -1,9 +1,10 @@
 // 极简静态文件服务器：默认把 TKFM-Data-Room/dist 目录通过 http://localhost:3000 暴露出来，用于本地浏览器实测
-// 支持命令行参数：node 静态服务器.js [目标目录(相对本脚本或绝对)] [端口] [--no-spa] [--keep-alive]
+// 支持命令行参数：node 静态服务器.js [目标目录(相对本脚本或绝对)] [端口] [--no-spa] [--keep-alive] [--idle-timeout-minutes=<分钟>]
 //   --no-spa 关闭 SPA 回退，未命中路径返回 404，适用于 tenkaassist 这类多页面站点（回退会把 404 掩盖成首页）
 //   --keep-alive 开启 HTTP 持久连接复用（默认是每请求新建连接的 Connection: close），适用于 cpolar 这类按连接数限流的隧道：几百张小图片若每张一条新连接会被建连开销×请求数放大成灾难甚至请求失败；VS Code Remote-SSH 端口转发场景必须保持默认断连（见下方注释）
 //   --cache 对非 HTML 资产（js/css/图片等）发 1 小时强缓存；默认 no-store 是为了调试期改 JS 立即生效，但经 cpolar 隧道测试时每次刷新都会把几百 KB 的引擎脚本重新拖过 1Mbps 隧道，缓存后二次访问几乎零流量
 //   --img-redirect=<外站根> 把 /images/* 请求 302 重定向到 外站根+原路径（外站根写与本地站点根对应的部署基址，例如 https://inittt.github.io/tenkaassist，拼出 .../images/icons/main.webp），让浏览器从上游 CDN 直接取图、完全不占隧道带宽；img 标签加载不需要 CORS，跨源无碍
+//   --idle-timeout-minutes=<分钟> 在指定分钟内没有收到任何请求时停止监听并退出；默认 0 表示不自动关闭，小数分钟可用于测试
 // 默认带 SPA 回退（找不到文件时返回根 index.html），满足 nuxt generate 产物的前端路由需求
 const http = require('http');
 const https = require('https');
@@ -23,6 +24,10 @@ const 图片外链 = ((参数.find(a => a.startsWith('--img-redirect=')) ?? '').
 const 位置参数 = 参数.filter(a => !a.startsWith('--'));
 const 站点目录 = path.resolve(__dirname, 位置参数[0] ?? path.join('..', 'TKFM-Data-Room', 'dist'));
 const 端口 = 位置参数[1] ? +位置参数[1] : 3000;
+const 无请求超时文本 = 参数.find(a => a.startsWith('--idle-timeout-minutes='))?.slice('--idle-timeout-minutes='.length) ?? '0';
+if (!/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(无请求超时文本)) throw new Error(`无效的无请求超时分钟数：${无请求超时文本}`);
+const 无请求超时毫秒 = Number(无请求超时文本) * 60000;
+if (无请求超时毫秒 > 2147483647) throw new Error('无请求超时不能超过 2147483647 毫秒');
 
 const 类型表 = {
     '.html': 'text/html; charset=utf-8',
@@ -70,7 +75,22 @@ function 调试改写(内容, 请求路径) {
     return 内容;
 }
 
-http.createServer((请求, 响应) => {
+let 无请求计时器 = null;
+let 正在关闭 = false;
+function 安排无请求关闭() {
+    if (无请求超时毫秒 === 0 || 正在关闭) return;
+    clearTimeout(无请求计时器);
+    无请求计时器 = setTimeout(() => {
+        正在关闭 = true;
+        console.log(`无请求已超过 ${无请求超时文本} 分钟，服务器正在关闭`);
+        服务器.close(() => process.exit(0));
+        服务器.closeIdleConnections();
+    }, 无请求超时毫秒);
+    无请求计时器.unref();
+}
+
+const 服务器 = http.createServer((请求, 响应) => {
+    安排无请求关闭();
     // 默认每个响应都关闭 keep-alive（Connection: close）：VS Code Remote-SSH 端口转发隧道会吞掉服务端关闭空闲连接的 FIN，浏览器不知情、把已死连接留在保活池里；location.reload()（语言切换）复用这些死连接 → 请求永不返回 → 页面持续加载。关闭保活后每个请求都走全新隧道连接，reload 不再踩雷
     // --keep-alive 模式不设该头、走 HTTP/1.1 持久连接：cpolar 这类隧道对入站连接数有限制（按连接计而非按请求计），大量小图片每张一条新连接会被限流拖垮甚至失败，连接复用后同一批图片只需个位数连接即可传完
     if (!保活) 响应.setHeader('Connection', 'close');
@@ -167,10 +187,13 @@ http.createServer((请求, 响应) => {
     响应.writeHead(200, { 'Content-Type': 类型, 'Cache-Control': 缓存头, 'ETag': 标签, 'Content-Length': 有效大小 });
     if (载荷 === null) { fs.createReadStream(文件).pipe(响应); return; }
     响应.end(载荷);
-}).listen(端口, () => {
+});
+服务器.listen(端口, () => {
+    安排无请求关闭();
     console.log(`静态服务器已启动: http://localhost:${端口}`);
     console.log(`服务目录: ${站点目录}`);
     console.log(`连接模式: ${保活 ? 'keep-alive（连接复用，适合 cpolar 隧道）' : 'Connection: close（每请求新建连接，VS Code SSH 隧道兼容）'}`);
+    console.log(`无请求自动关闭: ${无请求超时毫秒 === 0 ? '关闭' : `${无请求超时文本} 分钟`}`);
     console.log(`资产缓存: ${缓存资产 ? '图片强缓存 1 小时 + js/css ETag 协商（改动即生效）' : 'no-store（调试模式）'}` + (图片外链 ? ` | 图片 302 外链: ${图片外链}` : ''));
     console.log(`调试改写: ${改写规则表.length} 条规则（仅改响应，磁盘/git 零痕迹）`);
 });

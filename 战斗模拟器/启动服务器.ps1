@@ -1,21 +1,36 @@
 ﻿[CmdletBinding()]
 param(
-    [ValidateRange(1, 65535)]
+    [ValidateRange(0, 65535)]
     [int]$端口 = 5511,
-    [switch]$不打开浏览器
+    [switch]$不打开浏览器 = $true,
+    [ValidateRange(0, 35791.32)]
+    [double]$无请求超时分钟 = 0
 )
 
 $ErrorActionPreference = 'Stop'
 $服务根 = Split-Path -Parent $PSScriptRoot
 $服务器脚本 = Join-Path $服务根 '静态服务器.js'
 $发布目录 = Join-Path $PSScriptRoot 'dist'
-$地址 = "http://127.0.0.1:$端口/"
+$实际端口 = $端口
+if ($端口 -eq 0) { $实际端口 = 5511 }
+$地址 = "http://127.0.0.1:$实际端口/"
 
 function 获取监听进程 {
-    $连接 = @(Get-NetTCPConnection -State Listen -LocalPort $端口 -ErrorAction SilentlyContinue)
+    $连接 = @(Get-NetTCPConnection -State Listen -LocalPort $实际端口 -ErrorAction SilentlyContinue)
     foreach ($编号 in @($连接 | Select-Object -ExpandProperty OwningProcess -Unique)) {
         Get-CimInstance Win32_Process -Filter "ProcessId=$编号"
     }
+}
+
+function 获取现有超时([string]$命令行) {
+    $匹配 = [regex]::Match($命令行, '(?:^|\s)--idle-timeout-minutes=([^\s"]+)')
+    if (-not $匹配.Success) { return 0.0 }
+    return [double]::Parse($匹配.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture)
+}
+
+function 停止服务进程([uint32]$进程编号) {
+    Stop-Process -Id $进程编号 -ErrorAction Stop
+    Wait-Process -Id $进程编号 -Timeout 5 -ErrorAction Stop
 }
 
 function 获取节点程序 {
@@ -120,7 +135,7 @@ $启动锁 = $null
 $已持锁 = $false
 try {
     if (-not (Test-Path -LiteralPath $服务器脚本 -PathType Leaf)) { throw "缺少静态服务器：$服务器脚本" }
-    $启动锁 = [Threading.Mutex]::new($false, "Local\TKFM-战斗模拟器-$端口")
+    $启动锁 = [Threading.Mutex]::new($false, "Local\TKFM-战斗模拟器-$实际端口")
     try { $已持锁 = $启动锁.WaitOne(0) }
     catch [Threading.AbandonedMutexException] { $已持锁 = $true }
     if (-not $已持锁) {
@@ -130,12 +145,26 @@ try {
     $进程 = @(获取监听进程)
     $需新启动 = -not $进程.Count
     if ($进程.Count) {
-        $参数模式 = '(?:"{0}"|{0})\s+(?:"{1}"|{1})\s+{2}(?:\s|$)' -f [regex]::Escape($服务器脚本), [regex]::Escape($发布目录), $端口
+        $参数模式 = '(?:"{0}"|{0})\s+(?:"{1}"|{1})\s+{2}(?:\s|$)' -f [regex]::Escape($服务器脚本), [regex]::Escape($发布目录), $实际端口
         if ($进程.Count -ne 1 -or $进程[0].Name -ine 'node.exe' -or $进程[0].CommandLine -notmatch $参数模式) {
-            throw "端口 $端口 已被其他进程占用，未停止或替换该进程。可使用 -端口 指定其他端口。"
+            throw "端口 $实际端口 已被其他进程占用，未停止或替换该进程。可使用 -端口 指定其他端口。"
         }
         $进程编号 = [uint32]$进程[0].ProcessId
-        Write-Host "服务器已在运行，PID：$进程编号。"
+        if ($端口 -eq 0) {
+            停止服务进程 $进程编号
+            Write-Host "已关闭端口 $实际端口 上的模拟器服务器，PID：$进程编号。"
+            return
+        }
+        if ((获取现有超时 $进程[0].CommandLine) -ne $无请求超时分钟) {
+            Write-Host "无请求超时设置已变化，正在重启服务器，PID：$进程编号。"
+            停止服务进程 $进程编号
+            $需新启动 = $true
+        }
+        else { Write-Host "服务器已在运行，PID：$进程编号。" }
+    }
+    if ($端口 -eq 0) {
+        Write-Host "端口 $实际端口 上的模拟器服务器未运行。"
+        return
     }
     # 构建校验与"是否新启动"解耦：服务器已在运行时也检查源码指纹，代码变了就重建 dist；
     # 静态服务器按请求读盘，重建后无需重启进程，刷新浏览器即生效
@@ -143,7 +172,8 @@ try {
     if ($需新启动) {
         if (-not $script:节点程序) { $script:节点程序 = 获取节点程序 }
         $启动属性 = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 }
-        $启动命令 = '"{0}" "{1}" "{2}" {3} --no-spa' -f $script:节点程序, $服务器脚本, $发布目录, $端口
+        $超时参数 = $无请求超时分钟.ToString([Globalization.CultureInfo]::InvariantCulture)
+        $启动命令 = '"{0}" "{1}" "{2}" {3} --no-spa --idle-timeout-minutes={4}' -f $script:节点程序, $服务器脚本, $发布目录, $端口, $超时参数
         $结果 = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
             CommandLine = $启动命令
             CurrentDirectory = $服务根
@@ -163,7 +193,7 @@ try {
     }
 }
 catch {
-    Write-Host "启动失败：$($_.Exception.Message)" -ForegroundColor Red
+    Write-Host "启动或关闭失败：$($_.Exception.Message)" -ForegroundColor Red
     exit 1
 }
 finally {
