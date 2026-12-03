@@ -154,22 +154,23 @@ function 选择可用解释器 {
     foreach ($候选 in $script:候选解释器) {
         $候选前缀 = @($候选.前缀)
         try {
-            $探测输出 = & $候选.路径 @候选前缀 -c 'import sys,sysconfig,json; print(json.dumps({"exe":sys.executable,"purelib":sysconfig.get_paths()["purelib"]})) if sys.version_info.major == 3 else None; sys.exit(0 if sys.version_info.major == 3 else 1)' 2>&1
+            # 先只验证解释器本身；Conda 在特殊用户目录或安装配置下可能出现 site/sysconfig 初始化问题，不能让辅助探测把可运行的 Python 判为不存在。
+            $探测输出 = & $候选.路径 @候选前缀 -c 'import sys; sys.exit(0 if sys.version_info.major == 3 else 1)' 2>&1
             $探测退出码 = $LASTEXITCODE
+            if ($探测退出码 -eq 0) {
+                $目录输出 = & $候选.路径 @候选前缀 -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])' 2>&1
+                if ($LASTEXITCODE -eq 0 -and @($目录输出).Count -gt 0) {
+                    $候选.依赖目录 = [string]@($目录输出)[-1]
+                } else {
+                    $候选.依赖目录 = Join-Path $候选.目录 'Lib\site-packages'
+                }
+                return $候选
+            }
         } catch {
             $探测输出 = $_.Exception.Message
             $探测退出码 = 1
         }
-        if ($探测退出码 -eq 0) {
-            try {
-                $信息 = @($探测输出)[-1] | ConvertFrom-Json
-                $候选.依赖目录 = $信息.purelib
-                return $候选
-            } catch {
-                $探测输出 = $_.Exception.Message
-            }
-        }
-        $script:解释器错误 += "$($候选.显示)（退出码 $探测退出码）：$($探测输出 -join ' ')"
+        $script:解释器错误 += "$($候选.显示)（退出码 $探测退出码）：`r`n$([string]::Join([Environment]::NewLine, @($探测输出)))"
     }
     return $null
 }
@@ -314,7 +315,7 @@ if ($PythonPath) {
 }
 $解释器 = 选择可用解释器
 while (-not $解释器) {
-    Write-Host '[!] 未找到可运行的 Python 3 或 Miniconda 环境。' -ForegroundColor Yellow
+    Write-Host '[!] 已发现候选目录，但没有通过最小 Python 运行检查；完整错误如下，不会把路径存在等同于环境可用。' -ForegroundColor Yellow
     $解释器错误 | ForEach-Object { Write-Host "    $_" -ForegroundColor DarkGray }
     $输入 = Read-Host '请输入 Miniconda 安装目录或环境目录；直接回车自动为所有用户安装，输入“取消”退出'
     if ($输入 -eq '取消') { exit 1 }
