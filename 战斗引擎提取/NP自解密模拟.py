@@ -225,7 +225,7 @@ def 模拟打开(路径):
              f'{0x7200000000:08x}-{0x7200010000:08x} r-xp 00000000 fd:00 1241 /system/lib64/libm.so\n'
              f'{0x7300000000:08x}-{0x7300010000:08x} r-xp 00000000 fd:00 1242 /system/lib64/libdl.so\n'
              f'{0x7400000000:08x}-{0x7400010000:08x} r-xp 00000000 fd:00 1243 /system/lib64/liblog.so\n').encode()
-# 库文件由 生成快照.py 从当前 APK 提取后拷贝到脚本自身工作目录（模拟工作区），故直接从脚本目录提供文件内容，与游戏版本/构建无关，不依赖任何固定包名目录
+# 库文件直接来自当前 APK 的解压工作目录，不复制模拟脚本、不依赖历史快照或固定包名目录。
 安卓包库目录 = 脚本目录 + '/'
 进程挂载内容 = (b'rootfs / rootfs ro,relatime 0 0\n'
     b'/dev/block/bootdevice/by-name/system /system ext4 ro,relatime,data=ordered 0 0\n'
@@ -252,7 +252,7 @@ def 文件内容(路径):
             if not os.path.exists(候选路径) and 文件名 == 'global-metadata.dat':
                 候选路径 = os.path.join(脚本目录, '元数据明文.dat')
             if not os.path.exists(候选路径):
-                raise FileNotFoundError(f'库文件缺失: {候选路径} —— 工作目录必须包含 生成快照.py 从当前 APK 提取的库文件；静默返回空字节会让 NP 误判目标库为空并给 il2cpp DT_INIT 写空桩')
+                raise FileNotFoundError(f'库文件缺失: {候选路径} —— 当前 APK 工作区必须包含对应实际文件；静默返回空字节会让 NP 误判目标库为空并给 il2cpp DT_INIT 写空桩')
             真实库缓存[文件名] = open(候选路径, 'rb').read()
             日志.write(f'FILE serve {路径} -> {len(真实库缓存[文件名])} bytes\n')
         return 真实库缓存[文件名]

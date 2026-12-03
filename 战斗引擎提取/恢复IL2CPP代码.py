@@ -1,4 +1,4 @@
-"""恢复 IL2CPP 代码注册表并保存可供提取器消费的内存快照。
+"""在同一 Unicorn 实例中连续恢复 IL2CPP 代码注册表并返回目标内存。
 
 宿主初始化入口、状态槽和真实实现表均从当前 ELF、重定位和 ARM64 指令结构解析，不按游戏版本或库散列分派。libil2cpp 的入口、SoLibraryStart 重定位和代码生成模块均从当前 ELF／内存镜像读取。
 """
@@ -178,10 +178,22 @@ def 执行目标初始化(命名空间, 动态标签):
     模拟器.reg_write(UC_ARM64_REG_LR, 命名空间['返回地址'])
     模拟器.reg_write(UC_ARM64_REG_X0, 0)
     错误 = None
+    最近宿主调用 = []
+    def 记录宿主调用(引擎, 地址, 大小, 用户数据):
+        最近宿主调用.append((地址, 引擎.reg_read(UC_ARM64_REG_LR), 引擎.reg_read(UC_ARM64_REG_SP)))
+        if len(最近宿主调用) > 16:
+            del 最近宿主调用[0]
+    if os.environ.get('诊断目标异常') == '1':
+        模拟器.hook_add(UC_HOOK_CODE, 记录宿主调用, begin=命名空间['基址'], end=命名空间['基址'] + 0x200000)
     try:
         模拟器.emu_start(目标基址 + 动态标签[12], 命名空间['返回地址'], timeout=int(os.environ.get('模拟超时微秒', '300000000')), count=int(os.environ.get('指令上限', '5000000000')))
     except UcError as 异常:
         错误 = str(异常)
+    if os.environ.get('诊断目标异常') == '1':
+        模拟器.hook_del(记录宿主调用)
+        if 错误:
+            print('目标异常前宿主调用：' + repr(最近宿主调用), flush=True)
+            print('失败寄存器：' + repr({f'x{i}': hex(模拟器.reg_read(UC_ARM64_REG_X0+i)) for i in range(31)}), flush=True)
     停止地址 = 模拟器.reg_read(UC_ARM64_REG_PC)
     已返回 = 停止地址 == 命名空间['返回地址']
     print(f'目标初始化返回={已返回} PC={停止地址:#x} 错误={错误!r}', flush=True)
@@ -249,8 +261,9 @@ def 保存快照(命名空间, 镜像大小):
 def 恢复代码(工作目录):
     os.chdir(工作目录)
     实际指纹 = hashlib.sha256(Path('libcompatible.so').read_bytes()).hexdigest()
-    # 同一进程、同一 Unicorn 实例连续执行宿主和目标初始化；不再从阶段1文件恢复快照。
-    命名空间 = runpy.run_path('NP自解密模拟.py', run_name='连续恢复')
+    # 正式模块位于提取器目录，输入 ELF 位于当前 APK 工作区；不使用复制脚本或阶段快照。
+    os.environ['宿主工作目录'] = str(工作目录)
+    命名空间 = runpy.run_path(str(Path(__file__).resolve().with_name('NP自解密模拟.py')), run_name='连续恢复')
     if 命名空间['崩溃信息'][0] is not None:
         raise RuntimeError(f'宿主 DT_INIT 未正常完成：{命名空间["崩溃信息"][0]}')
     初始化宿主(命名空间)
@@ -262,9 +275,12 @@ def 恢复代码(工作目录):
     Path('代码恢复状态.json').write_text(json.dumps(状态, ensure_ascii=False, indent=2), encoding='utf-8')
     if not 状态['代码注册表可读']:
         raise RuntimeError('代码注册表仍不可读，不保存可能被误用的快照')
-    保存快照(命名空间, 镜像大小)
-    print(f'代码快照已保存：方法数量={状态["方法数量"]}，初始化已返回={状态["初始化已返回"]}', flush=True)
+    结果 = {'目标内存': bytes(命名空间['模拟器'].mem_read(目标基址, 镜像大小)), '状态': 状态}
+    if os.environ.get('保存目标快照') == '1':
+        保存快照(命名空间, 镜像大小)
+    print(f'代码注册表已恢复：方法数量={状态["方法数量"]}，初始化已返回={状态["初始化已返回"]}', flush=True)
     命名空间['中断钩子'].__globals__['日志'].close()
+    return 结果
 
 
 if __name__ == '__main__':

@@ -259,27 +259,25 @@ def 构建函数边界表(目标数据, 方法数量, 方法指针表, 基址):
 
 
 def 从快照恢复代码(快照路径: str, 输出目录: pathlib.Path, 战斗方法列表: list):
-    """从内存快照提取战斗方法的 ARM64 机器码并反汇编"""
+    """仅从显式提供的诊断快照读取目标内存；正常路径直接接收恢复器返回的内存，不序列化或跨进程恢复。"""
     import pickle
-    from capstone import Cs, CS_ARCH_ARM64, CS_MODE_ARM
-
     快照文件 = pathlib.Path(快照路径)
     if not 快照文件.exists():
         print(f"  [!] 快照不存在: {快照路径}")
         return False
-
     区域列表 = pickle.loads(快照文件.read_bytes())
     基址 = 0x8000000000
-    目标数据 = None
-    for s, n, data in 区域列表:
-        if s == 基址:
-            目标数据 = data
-            break
+    目标数据 = next((data for s, n, data in 区域列表 if s == 基址), None)
     if 目标数据 is None:
         print("  [!] 快照中未找到 IL2CPP 基址 0x8000000000")
         return False
+    return 从目标内存恢复代码(目标数据, 输出目录, 战斗方法列表)
 
-    # Assembly-CSharp CodeGenModule：按内容锚识别——扫描全镜像中 namePtr 指向 "Assembly-CSharp.dll" 字符串的指针三元组；模块偏移随构建漂移（0923=0x4E0EA00，2.3.0=0x4E0D510），不可硬编码
+
+def 从目标内存恢复代码(目标数据: bytes, 输出目录: pathlib.Path, 战斗方法列表: list):
+    from capstone import Cs, CS_ARCH_ARM64, CS_MODE_ARM
+    基址 = 0x8000000000
+    # Assembly-CSharp CodeGenModule：按内容锚识别——扫描全镜像中 namePtr 指向 "Assembly-CSharp.dll" 字符串的指针三元组；模块偏移随构建漂移，不可硬编码
     名称地址集 = set()
     搜索起 = 0
     while True:
@@ -363,7 +361,7 @@ def 主函数():
     命令行解析器 = argparse.ArgumentParser(description="从 APK 提取完整战斗引擎")
     命令行解析器.add_argument("apk", help="原始 APK 路径")
     命令行解析器.add_argument("-o", "--out", help="输出目录", default=None)
-    命令行解析器.add_argument("--snapshot", help="内存快照 .pkl 路径（可选，用于代码恢复）", default=None)
+    命令行解析器.add_argument("--snapshot", help="可选的显式诊断快照 .pkl 路径；不提供时直接在当前 Unicorn 实例恢复", default=None)
     命令行参数 = 命令行解析器.parse_args()
 
     APK文件路径 = pathlib.Path(命令行参数.apk)
@@ -483,35 +481,17 @@ def 主函数():
     print("\n[5/5] IL2CPP 代码恢复")
     快照路径 = 命令行参数.snapshot
     if not 快照路径:
-        # 自动从 APK 提取的文件生成快照
-        print("  未提供快照，自动生成（Unicorn 模拟 NP 解包）...")
-        生成脚本 = pathlib.Path(__file__).parent / "生成快照.py"
-        if 生成脚本.exists():
-            from ELF工具库 import 运行子进程
-            # 外层超时必须覆盖内层全部上限并留裕量（阶段1 600秒 + 阶段2模拟上限 + 硬超时裕量）；旧值900秒会在模拟中途超时杀掉直接子进程而留下孤儿模拟进程
-            # stdout 直通控制台，使子进程的阶段输出与进度心跳实时可见
-            外层超时 = 600 + int(os.environ.get('模拟超时微秒', '5400000000')) // 1000000 + 1200
-            运行结果 = 运行子进程(
-                [sys.executable, str(生成脚本), str(APK内容目录), "-o", str(输出目录)],
-                stderr=subprocess.PIPE, text=True, timeout=外层超时,
-            )
-            if 运行结果.returncode != 0 and 运行结果.stderr:
-                print(f"  [!] 快照生成 stderr: {运行结果.stderr[-500:]}")
-            # 仅接受本次成功生成且通过目标代码注册表验证的快照；恢复失败时不得沿用输出目录中的旧快照。
-            if 运行结果.returncode == 0:
-                for pattern in ["解密快照.pkl", "il2cpp_snapshot.pkl"]:
-                    matches = sorted(输出目录.rglob(pattern))
-                    if matches:
-                        快照路径 = str(matches[-1])
-                        break
-        else:
-            print("  [!] 未找到 生成快照.py")
-    代码恢复成功 = False
-    if 快照路径:
-        print(f"  使用快照: {快照路径}")
-        代码恢复成功 = bool(从快照恢复代码(快照路径, 输出目录, 战斗方法列表))
+        print("  同一 Unicorn 实例连续运行宿主与目标恢复，不生成默认阶段快照...")
+        try:
+            from 恢复IL2CPP代码 import 恢复代码
+            恢复结果 = 恢复代码(str(APK内容目录))
+            代码恢复成功 = bool(从目标内存恢复代码(恢复结果['目标内存'], 输出目录, 战斗方法列表))
+        except Exception as 异常:
+            print(f"  [X] 连续代码恢复失败：{异常}")
+            代码恢复成功 = False
     else:
-        print("  [X] 快照生成失败，元数据和方法表已完整提取")
+        print(f"  使用显式诊断快照: {快照路径}")
+        代码恢复成功 = bool(从快照恢复代码(快照路径, 输出目录, 战斗方法列表))
 
     # ── 汇总 ──
     摘要路径 = 输出目录 / "摘要.txt"
