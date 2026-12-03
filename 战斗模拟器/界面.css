@@ -153,3 +153,22 @@ body.归档展开 main{padding-bottom:58dvh}
 .编队候选项.活跃,.编队候选项:hover:not(.占用):not(.空){background:var(--浅主)}
 .编队候选项.占用{opacity:.5;cursor:not-allowed}
 .编队候选项.空{color:var(--次墨);cursor:default}
+
+/* ATK 与乘区：完整整数直接显示，点击可查阅同一份引擎槽位聚合结果 */
+.ATK链接{display:inline;padding:0;border:0;background:transparent;color:var(--墨);font-weight:650;font-size:13px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;text-align:right}
+.ATK链接:hover{color:var(--主);text-decoration:underline;text-underline-offset:3px}
+#详情弹窗{width:min(860px,calc(100% - 30px))}
+.乘区总览{margin:16px 0 20px;border-top:1px solid var(--线);padding-top:10px}
+.乘区总览>summary,.乘区组>summary{cursor:pointer;color:var(--主);font-size:13px;font-weight:600}
+.乘区总览>summary{padding:5px 0}
+.乘区总览 h4{margin:14px 0 6px;font-size:13px}
+.乘区组{margin:10px 0;border:1px solid var(--线);border-radius:5px;background:var(--纸);padding:7px 10px}
+.乘区组>summary{display:flex;justify-content:space-between;gap:12px;font-size:12px}
+.乘区组>summary strong{font-variant-numeric:tabular-nums;white-space:nowrap}
+.乘区网格{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 18px;margin-top:8px}
+.乘区项{min-width:0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1px 8px;padding:7px 0;border-bottom:1px solid var(--线)}
+.乘区项>span{font-size:11px;color:var(--次墨);overflow-wrap:anywhere}
+.乘区项>strong{font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.乘区项>small{grid-column:1/-1;font-size:10px;color:var(--次墨)}
+.乘区提示{margin:6px 0;color:var(--次墨);font-size:11px;line-height:1.65}
+@media(max-width:650px){.乘区网格{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}.乘区项{grid-template-columns:minmax(0,1fr);gap:2px}.乘区项>strong{white-space:normal;overflow-wrap:anywhere}#详情弹窗{padding:16px}}

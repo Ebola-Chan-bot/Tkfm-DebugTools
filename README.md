@@ -32,6 +32,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\运行-tenkaassist本地.p
 
 浏览器打开 <http://localhost:5500/comp/add/index.html>（或其他页面路径）即可实测。页面的 js/css 均为仓库内相对路径，本地改动即时生效；角色图片由 `common.js` 的 `address` 变量指向线上 GitHub Pages，无需本地资源。后端 API 仍指向线上（控制台会报 `/users/me` 的 CORS 失败，属预期，不影响页面与本地校验逻辑的实测）；注意登记校验通过的队伍会真实 POST 到线上服务器，实测拒绝消息时用非法队伍即可。
 
+### 战斗引擎提取环境
+
+```powershell
+.\战斗引擎提取\提取战斗引擎.ps1 -ApkPath <APK文件>
+```
+
+启动器支持普通 Python、Miniconda base 和命名环境，也可通过 `-PythonPath <python.exe>` 指定解释器。找不到可用环境时会询问 Miniconda 目录；直接回车则下载官方 Miniconda，经 UAC 以 AllUsers 模式安装到 `%ProgramData%\Miniconda3`，不修改系统 PATH 或默认 Python 登记。共享 Conda 环境的依赖安装在环境内，必要时自动请求管理员授权，其他用户使用同一环境即可，不会写入当前用户的 site-packages。下载安装包会核对官方 SHA256 和 Authenticode 签名。
+
 ## 说明
 
 - 构建产物在 `../TKFM-Data-Room/dist`，本仓库不落任何生成物
