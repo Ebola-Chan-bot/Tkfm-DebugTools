@@ -14,8 +14,8 @@
   原始 APK 路径
 .PARAMETER OutDir
   输出目录（默认在 APK 同级 <APK名>_提取/）
-.PARAMETER SnapshotDir
-  内存快照（解密快照.pkl 或归档 post_fastpath_6_mem.pkl 等），用于恢复 IL2CPP 解密代码
+.PARAMETER Snapshot
+  已验证的内存快照路径；不提供时按当前 APK 的 ELF、重定位和初始化指令结构自动恢复 IL2CPP 代码注册表
 .EXAMPLE
   .\提取战斗引擎.ps1 -ApkPath "D:\天下布魔\天下布魔-2.3.0-erolabs-com.pinkcore.tkfm.erolabs.apk"
 #>

@@ -3,7 +3,7 @@ from elftools.elf.elffile import ELFFile
 from elftools.elf.dynamic import DynamicSection
 from capstone import Cs, CS_ARCH_ARM64, CS_MODE_ARM
 
-脚本目录 = os.path.dirname(os.path.abspath(__file__))
+脚本目录 = os.path.abspath(os.environ.get('宿主工作目录') or os.getcwd())
 根目录 = 脚本目录 + '/'
 
 def 加载ELF(文件名):

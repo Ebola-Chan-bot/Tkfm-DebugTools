@@ -4,7 +4,7 @@ from unicorn.arm64_const import *
 from unicorn import UC_HOOK_CODE, UC_HOOK_INTR, UC_HOOK_MEM_UNMAPPED, UC_HOOK_BLOCK
 from ELF工具库 import 加载ELF, 动态段信息, 提取符号
 
-脚本目录 = os.path.dirname(os.path.abspath(__file__))
+脚本目录 = os.path.abspath(os.environ.get('宿主工作目录') or os.getcwd())
 
 基址 = 0x10000000
 栈基址 = 0x20000000
@@ -86,13 +86,13 @@ def 获取桩地址(名称):
     return 桩地址映射[名称]
 
 def 解析符号(名称, 符号条目):
-    if 名称 in 已定义符号:
-        return 基址 + 已定义符号[名称]
     if 符号条目 is not None and 符号条目.entry.st_shndx != 'SHN_UNDEF' and isinstance(符号条目.entry.st_shndx, int):
         return 基址 + 符号条目.entry.st_value
+    if 名称 in 已定义符号:
+        return 基址 + 已定义符号[名称]
     return 获取桩地址(名称 or f'sym{符号条目}')
 
-# 干净环境块：environ 指向 NULL 结尾的字符串指针数组（无 LD_PRELOAD 等可疑项）
+# 干净环境块：environ 指向 NULL 结尾的字符串指针数组（无 LD_PRELOAD 等可疑项）。具体重定位条目的已定义符号优先于同名全局符号；3.0.0 中同名符号会选择错误的 iiIiiIiiIi 实现并令 DT_INIT 在 0x1087dc 访问未映射地址。
 环境字符串区 = 模拟数据区 + 0x1000
 环境指针数组 = 模拟数据区 + 0x2000
 环境变量字符串列表 = [b'PATH=/product/bin:/apex/com.android.runtime/bin:/system/bin', b'ANDROID_ROOT=/system', b'ANDROID_DATA=/data', b'EXTERNAL_STORAGE=/sdcard', b'ANDROID_ART_ROOT=/apex/com.android.art', b'ANDROID_I18N_ROOT=/apex/com.android.i18n', b'ANDROID_TZDATA_ROOT=/apex/com.android.tzdata', b'LOOP_MOUNTED=1']

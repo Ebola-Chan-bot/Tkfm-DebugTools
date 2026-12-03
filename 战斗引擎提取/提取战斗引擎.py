@@ -350,7 +350,10 @@ def 从快照恢复代码(快照路径: str, 输出目录: pathlib.Path, 战斗�
                 f.write(f"0x{ins.address:x}: {ins.mnemonic:8s} {ins.op_str}\n")
         已提取数 += 1
 
-    print(f"  反汇编完成: {已提取数} 个方法 → {汇编目录}")
+    print(f"  反汇编完成: {已提取数}/{len(战斗方法列表)} 个方法 → {汇编目录}")
+    if 已提取数 != len(战斗方法列表):
+        print(f"  [X] 有 {len(战斗方法列表) - 已提取数} 个战斗方法未能导出，不将部分结果标为成功")
+        return False
     return True
 
 
@@ -494,12 +497,13 @@ def 主函数():
             )
             if 运行结果.returncode != 0 and 运行结果.stderr:
                 print(f"  [!] 快照生成 stderr: {运行结果.stderr[-500:]}")
-            # 查找生成的快照（搜索所有子目录，取最新的 post_fastpath）
-            for pattern in ["解密快照.pkl", "il2cpp_snapshot.pkl", "post_fastpath_*_mem.pkl", "阶段1快照_内存.pkl", "mu_mem.pkl"]:
-                matches = sorted(输出目录.rglob(pattern))
-                if matches:
-                    快照路径 = str(matches[-1])
-                    break
+            # 仅接受本次成功生成且通过目标代码注册表验证的快照；恢复失败时不得沿用输出目录中的旧快照。
+            if 运行结果.returncode == 0:
+                for pattern in ["解密快照.pkl", "il2cpp_snapshot.pkl"]:
+                    matches = sorted(输出目录.rglob(pattern))
+                    if matches:
+                        快照路径 = str(matches[-1])
+                        break
         else:
             print("  [!] 未找到 生成快照.py")
     代码恢复成功 = False
