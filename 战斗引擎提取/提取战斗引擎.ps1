@@ -32,6 +32,23 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+function 捕获Python输出 {
+    param([string]$路径, [string[]]$参数 = @())
+    $临时根 = Join-Path ([IO.Path]::GetTempPath()) ("天下布魔-Python诊断-{0}" -f [guid]::NewGuid().ToString('N'))
+    $stdout = "$临时根.out"
+    $stderr = "$临时根.err"
+    try {
+        $引号参数 = @($参数) | ForEach-Object { '"{0}"' -f ($_ -replace '"', '\"') }
+        $进程 = Start-Process -FilePath $路径 -ArgumentList $引号参数 -NoNewWindow -Wait -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+        $输出文本 = @()
+        if (Test-Path -LiteralPath $stdout) { $输出文本 += [IO.File]::ReadAllText($stdout) }
+        if (Test-Path -LiteralPath $stderr) { $输出文本 += [IO.File]::ReadAllText($stderr) }
+        return [pscustomobject]@{ 退出码 = $进程.ExitCode; 输出 = [string]::Join([Environment]::NewLine, $输出文本).Trim() }
+    } finally {
+        Remove-Item -LiteralPath $stdout, $stderr -Force -ErrorAction SilentlyContinue
+    }
+}
+
 function 启用下载安全协议 {
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 }
@@ -154,23 +171,24 @@ function 选择可用解释器 {
     foreach ($候选 in $script:候选解释器) {
         $候选前缀 = @($候选.前缀)
         try {
-            # 先只验证解释器本身；Conda 在特殊用户目录或安装配置下可能出现 site/sysconfig 初始化问题，不能让辅助探测把可运行的 Python 判为不存在。
-            $探测输出 = & $候选.路径 @候选前缀 -c 'import sys; sys.exit(0 if sys.version_info.major == 3 else 1)' 2>&1
-            $探测退出码 = $LASTEXITCODE
-            if ($探测退出码 -eq 0) {
-                $目录输出 = & $候选.路径 @候选前缀 -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])' 2>&1
-                if ($LASTEXITCODE -eq 0 -and @($目录输出).Count -gt 0) {
-                    $候选.依赖目录 = [string]@($目录输出)[-1]
+            # 用进程级输出捕获读取完整异常；PowerShell 的原生命令 stderr 转换在 ErrorActionPreference=Stop 时可能只留下 Traceback 首行。
+            $探测 = 捕获Python输出 -路径 $候选.路径 -参数 (@($候选前缀) + @('-c', 'import sys; sys.exit(0 if sys.version_info.major == 3 else 1)'))
+            if ($探测.退出码 -eq 0) {
+                $目录探测 = 捕获Python输出 -路径 $候选.路径 -参数 (@($候选前缀) + @('-c', 'import sysconfig; print(sysconfig.get_paths()["purelib"])'))
+                if ($目录探测.退出码 -eq 0 -and $目录探测.输出) {
+                    $候选.依赖目录 = @($目录探测.输出 -split '\r?\n')[-1].Trim()
                 } else {
                     $候选.依赖目录 = Join-Path $候选.目录 'Lib\site-packages'
                 }
                 return $候选
             }
+            $探测输出 = $探测.输出
+            $探测退出码 = $探测.退出码
         } catch {
             $探测输出 = $_.Exception.Message
             $探测退出码 = 1
         }
-        $script:解释器错误 += "$($候选.显示)（退出码 $探测退出码）：`r`n$([string]::Join([Environment]::NewLine, @($探测输出)))"
+        $script:解释器错误 += "$($候选.显示)（退出码 $探测退出码）：`r`n$探测输出"
     }
     return $null
 }
