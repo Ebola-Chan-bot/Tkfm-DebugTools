@@ -317,7 +317,7 @@ def 从快照恢复代码(快照路径: str, 输出目录: pathlib.Path, 战斗�
 
     汇编目录 = 输出目录 / "战斗汇编"
     汇编目录.mkdir(exist_ok=True)
-    for 旧文件 in 汇编目录.glob("*.汇编.txt"):
+    for 旧文件 in [*汇编目录.glob("*.asm"), *汇编目录.glob("*.汇编.txt")]:
         旧文件.unlink()
     已提取数 = 0
 
@@ -337,7 +337,7 @@ def 从快照恢复代码(快照路径: str, 输出目录: pathlib.Path, 战斗�
 
         机器码 = 目标数据[off : off + 函数长度]
         安全名称 = m["名称"].replace("/", "_").replace("<", "_").replace(">", "_")[:80]
-        文件名 = f"{idx:06d}_{安全名称}.汇编.txt"
+        文件名 = f"{idx:06d}_{安全名称}.asm"
         输出文件 = 汇编目录 / 文件名
 
         lines = list(反汇编器.disasm(机器码, off))

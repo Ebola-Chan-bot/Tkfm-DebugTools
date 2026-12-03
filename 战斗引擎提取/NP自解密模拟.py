@@ -892,7 +892,7 @@ def 代码段写入钩子(引擎, 访问类型, 地址, 大小, 写入值, 用�
         转储回溯(引擎, 'REENC')
         即时快照 = bytes(引擎.mem_read(基址, 代码段结束偏移))
         open(os.path.join(脚本目录, '兼容库重加密点.bin'), 'wb').write(即时快照)
-if os.environ.get('捕获代码写入') == '1' or not os.environ.get('跳过初始化') == '1':
+if os.environ.get('捕获代码写入') == '1' or os.environ.get('保存宿主快照') == '1':
     模拟器.hook_add(UC_HOOK_MEM_WRITE, 代码段写入钩子, begin=基址, end=基址 + 代码段结束偏移)
 
 # 监视 NP 上下文指针槽的写入（libc函数表 ctx / 懒初始化标志 / 真实函数指针）
@@ -937,60 +937,15 @@ if os.environ.get('跟踪状态写入') == '1':
 桩名称映射[一次性初始化返回地址] = '__once_ret'
 初始化入口 = 基址 + d['DT_INIT'][0]
 print('DT_INIT @', hex(初始化入口), 'vaddr', hex(d['DT_INIT'][0]), flush=True)
-跳过初始化 = os.environ.get('跳过初始化') == '1'
-if 跳过初始化:
-    import pickle
-    _前缀 = os.environ.get('快照前缀') or ('模幂快照' if os.environ.get('续跑模式') == '1' else '阶段1快照')
-    if os.environ.get('跟踪启动') == '1': print('STARTUP: restoring context', _前缀, flush=True)
-    _上下文 = pickle.load(open(os.path.join(脚本目录, f'{_前缀}_上下文.pkl'), 'rb'))
-    模拟器.context_restore(_上下文)
-    _进程状态 = pickle.load(open(os.path.join(脚本目录, f'{_前缀}_进程状态.pkl'), 'rb'))
-    快照进程状态 = _进程状态
-    堆指针[0] = _进程状态['堆指针']; 下一个文件描述符[0] = _进程状态['下一个文件描述符']; 文件描述符表.update(_进程状态['文件描述符表']); 随机数状态[0] = _进程状态['随机数状态']
-    已停止[0] = False
-    # unicorn2 context 不含内存：显式恢复 DT_INIT 建立的全部内存状态；新快照可能包含原脚本尚未创建的il2cpp映射
-    for _地址, _大小, _字节 in pickle.load(open(os.path.join(脚本目录, f'{_前缀}_内存.pkl'), 'rb')):
-        if os.environ.get('续跑模式') == '1':
-            _已有区域 = next(((a, b) for a, b, _ in 模拟器.mem_regions() if a <= _地址 and b >= _地址 + _大小 - 1), None)
-            if _已有区域 is None:
-                模拟器.mem_map(_地址, (_大小 + 0xfff) & ~0xfff)
-                if os.environ.get('跟踪启动') == '1': print('STARTUP: mapped snapshot region', hex(_地址), hex(_大小), flush=True)
-        模拟器.mem_write(_地址, _字节)
-        if os.environ.get('跟踪启动') == '1': print('STARTUP: restored region', hex(_地址), hex(_大小), flush=True)
-    print('SKIP_INIT: context + memory restored, heap used', hex(堆指针[0] - 堆基址), 'snapshot', _前缀, flush=True)
-else:
-    if os.environ.get('跟踪DT_AES') == '1':
-        _aes日志 = open(os.path.join(脚本目录, 'AES调用日志.txt'), 'w', buffering=1)
-        _aes计数 = [0]
-        _aes钩子引用 = [None]
-        def dt_aes钩子(引擎, 地址, 大小, 用户数据):
-            if _aes计数[0] >= 40:
-                引擎.hook_del(_aes钩子引用[0])
-                return
-            _aes计数[0] += 1
-            x = [引擎.reg_read(UC_ARM64_REG_X0 + i) for i in range(5)]
-            _aes日志.write(f'AES#{_aes计数[0]} args={[hex(v) for v in x]} lr={引擎.reg_read(UC_ARM64_REG_LR)-基址:#x}\n')
-            try:
-                _aes日志.write('  key/in=' + bytes(引擎.mem_read(x[1], 32)).hex() + '\n')
-                _aes日志.write('  out-before=' + bytes(引擎.mem_read(x[2], 32)).hex() + '\n')
-            except UcError:
-                pass
-        _aes钩子引用[0] = 模拟器.hook_add(UC_HOOK_CODE, dt_aes钩子, begin=基址 + 0x137968, end=基址 + 0x137968)
-    if os.environ.get('捕获信号') == '1':
-        _信号日志 = open(os.path.join(脚本目录, '信号安装日志_初始化.txt'), 'w', buffering=1)
-        def dt信号钩子(引擎, 地址, 大小, 用户数据):
-            旧动作地址 = 引擎.reg_read(UC_ARM64_REG_X0); 处理器地址 = 引擎.reg_read(UC_ARM64_REG_X1); 链接寄存器 = 引擎.reg_read(UC_ARM64_REG_LR)
-            _信号日志.write(f'ENTER 0x93ef0 old_actions={旧动作地址:#x} handler={处理器地址:#x} handler_off={处理器地址-基址:#x} lr={链接寄存器:#x} lr_off={链接寄存器-基址:#x}\n')
-            已停止[0] = True
-            引擎.emu_stop()
-        模拟器.hook_add(UC_HOOK_CODE, dt信号钩子, begin=基址 + 0x93ef0, end=基址 + 0x93ef0)
-    模拟器.reg_write(UC_ARM64_REG_LR, 返回地址)
-    try:
-        模拟器.emu_start(初始化入口, 返回地址, timeout=int(os.environ.get('模拟超时微秒', '10000000')), count=2_000_000_000)
-        print('init returned OK' if not 已停止[0] else 'init stopped early')
-    except UcError as e:
-        程序计数器 = 模拟器.reg_read(UC_ARM64_REG_PC)
-        print('EMU ERROR:', e, 'PC=', hex(程序计数器), 'vaddr=', hex(程序计数器 - 基址))
+
+# 生产路径在同一个 Unicorn 实例中继续执行，不做跨进程快照恢复。显式调试时仍可只运行宿主 DT_INIT 并保存完整现场。
+模拟器.reg_write(UC_ARM64_REG_LR, 返回地址)
+try:
+    模拟器.emu_start(初始化入口, 返回地址, timeout=int(os.environ.get('模拟超时微秒', '10000000')), count=2_000_000_000)
+    print('init returned OK' if not 已停止[0] else 'init stopped early')
+except UcError as e:
+    程序计数器 = 模拟器.reg_read(UC_ARM64_REG_PC)
+    print('EMU ERROR:', e, 'PC=', hex(程序计数器), 'vaddr=', hex(程序计数器 - 基址))
 print('blocks:', 基本块计数[0])
 print('svc calls:', len(系统调用日志), 'heap used:', hex(堆指针[0] - 堆基址))
 print('final PC:', hex(模拟器.reg_read(UC_ARM64_REG_PC)), 'LR:', hex(模拟器.reg_read(UC_ARM64_REG_LR)))
@@ -998,10 +953,12 @@ if os.environ.get('停止初始化指针') == '1' and 已停止[0]:
     日志.close()
     print('init pointer capture stopped without snapshot overwrite', flush=True)
     sys.exit(0)
-日志.close()
+# runpy 的调用方继续使用同一日志通道；只有独立运行宿主模拟时才在这里关闭。
+if __name__ == '__main__':
+    日志.close()
 import pickle
-if not 跳过初始化 and os.environ.get('捕获信号') != '1':
-    # 保存内存快照供后续分析
+if os.environ.get('保存宿主快照') == '1':
+    # 只有显式调试才保存宿主现场；生产恢复器直接使用当前 Unicorn 实例继续执行。
     with open(os.path.join(脚本目录, '阶段1状态.pkl'), 'wb') as 状态文件:
         pickle.dump({'堆指针': 堆指针[0], '已停止': 已停止[0], '崩溃信息': 崩溃信息[0]}, 状态文件)
     映像结束 = max(s.header.p_vaddr + s.header.p_memsz for s in ELF文件.iter_segments() if s.header.p_type == 'PT_LOAD')

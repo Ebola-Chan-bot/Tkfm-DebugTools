@@ -249,16 +249,10 @@ def 保存快照(命名空间, 镜像大小):
 def 恢复代码(工作目录):
     os.chdir(工作目录)
     实际指纹 = hashlib.sha256(Path('libcompatible.so').read_bytes()).hexdigest()
-    os.environ['跳过初始化'] = '1'
-    os.environ['快照前缀'] = '阶段1快照'
-    with Path('阶段1状态.pkl').open('rb') as 输入:
-        首阶段状态 = pickle.load(输入)
-    if 首阶段状态.get('崩溃信息') is not None:
-        raise RuntimeError(f'宿主 DT_INIT 未正常完成：{首阶段状态["崩溃信息"]}')
-    命名空间 = runpy.run_path('NP自解密模拟.py', run_name='恢复宿主')
-    # 首阶段脚本在导入结束时关闭日志；后续宿主桩仍需该通道。钩子使用函数的真实 globals，必须在那里替换，不能只改 runpy 返回的副本。
-    宿主全局表 = 命名空间['中断钩子'].__globals__
-    宿主全局表['日志'] = Path('恢复宿主追踪.txt').open('w', encoding='utf-8', buffering=1)
+    # 同一进程、同一 Unicorn 实例连续执行宿主和目标初始化；不再从阶段1文件恢复快照。
+    命名空间 = runpy.run_path('NP自解密模拟.py', run_name='连续恢复')
+    if 命名空间['崩溃信息'][0] is not None:
+        raise RuntimeError(f'宿主 DT_INIT 未正常完成：{命名空间["崩溃信息"][0]}')
     初始化宿主(命名空间)
     原始数据, 加载段, 镜像大小, 动态标签, 文件偏移 = 加载目标库(命名空间)
     启用独立映射(命名空间, 镜像大小)
@@ -270,7 +264,7 @@ def 恢复代码(工作目录):
         raise RuntimeError('代码注册表仍不可读，不保存可能被误用的快照')
     保存快照(命名空间, 镜像大小)
     print(f'代码快照已保存：方法数量={状态["方法数量"]}，初始化已返回={状态["初始化已返回"]}', flush=True)
-    宿主全局表['日志'].close()
+    命名空间['中断钩子'].__globals__['日志'].close()
 
 
 if __name__ == '__main__':
