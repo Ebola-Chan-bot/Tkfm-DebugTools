@@ -15,7 +15,14 @@ const 文本表 = JSON.parse(文本字节.toString('utf8'));
 // 翻译与校核逻辑收敛在 原包数据.mjs（与前端运行时共用同一份，杜绝双实现漂移）；本脚本只负责读原始表、解析、写参照 JSON 供回归对照。
 const 关卡字节 = 文件系统.readFileSync(路径.join(原包目录, '当前配置/maindata/Stage_C.bytes'));
 const 编组字节 = 文件系统.readFileSync(路径.join(原包目录, '当前配置/maindata/MonsterGroup.bytes'));
-const 解析 = 解析原包机制({ 技能字节, 技能组字节, 文本表, 敌方组: 敌方组推导(关卡字节, 编组字节) });
+const 角色字节 = 文件系统.readFileSync(路径.join(原包目录, '当前配置/maindata/Character_C.bytes'));
+const 角色技能组 = new Map(), 角色潜力技能 = new Map();
+for (let 偏移 = 4; 偏移 + 55 <= 角色字节.length; 偏移 += 55) {
+    const 编号 = 角色字节.readUInt16LE(偏移);
+    角色技能组.set(编号, 角色字节.readUInt32LE(偏移 + 26));
+    角色潜力技能.set(编号, [角色字节.readUInt32LE(偏移 + 38), 角色字节.readUInt32LE(偏移 + 42)].filter(Boolean));
+}
+const 解析 = 解析原包机制({ 技能字节, 技能组字节, 文本表, 敌方组: 敌方组推导(关卡字节, 编组字节), 角色技能组, 角色潜力技能 });
 const 结果 = {
     类型: '原包机制直译', 版本: 1,
     来源: { Skill_C: { SHA256: 创建摘要('sha256').update(技能字节).digest('hex'), 文件字节: 技能字节.length }, SkillGroup: { SHA256: 创建摘要('sha256').update(技能组字节).digest('hex') }, 技能说明: { SHA256: 创建摘要('sha256').update(文本字节).digest('hex') } },
