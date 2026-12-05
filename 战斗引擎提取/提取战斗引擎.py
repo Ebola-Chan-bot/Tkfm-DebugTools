@@ -369,7 +369,7 @@ def 主函数():
         print(f"[X] APK 不存在: {APK文件路径}")
         sys.exit(1)
 
-    输出目录 = pathlib.Path(命令行参数.out) if 命令行参数.out else APK文件路径.parent / (APK文件路径.stem + "_提取")
+    输出目录 = (pathlib.Path(命令行参数.out) if 命令行参数.out else APK文件路径.parent / (APK文件路径.stem + "_提取")).resolve()
     输出目录.mkdir(parents=True, exist_ok=True)
     print(f"\n{'='*60}")
     print(f"  天下布魔 战斗引擎完整提取")

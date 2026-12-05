@@ -259,6 +259,7 @@ def 保存快照(命名空间, 镜像大小):
 
 
 def 恢复代码(工作目录):
+    工作目录 = Path(工作目录).resolve()
     os.chdir(工作目录)
     实际指纹 = hashlib.sha256(Path('libcompatible.so').read_bytes()).hexdigest()
     # 正式模块位于提取器目录，输入 ELF 位于当前 APK 工作区；不使用复制脚本或阶段快照。
