@@ -19,7 +19,7 @@
       <button id="安装" class="图标按钮" title="安装应用" aria-label="安装应用" hidden><i data-lucide="monitor-down"></i></button>
       <button id="导入" class="图标按钮" title="导入战斗记录" aria-label="导入战斗记录"><i data-lucide="upload"></i></button>
       <button id="导出" class="图标按钮" title="导出战斗记录" aria-label="导出战斗记录"><i data-lucide="download"></i></button>
-      <button id="重置" class="图标按钮" title="重置战斗" aria-label="重置战斗"><i data-lucide="rotate-ccw"></i></button>
+      <button id="重置" class="图标按钮" title="重开战斗" aria-label="重开战斗"><i data-lucide="rotate-ccw"></i></button>
     </div>
   </header>
   <main>
@@ -60,7 +60,7 @@
     </section>
     <section data-view="模型" hidden>
       <form id="模型表单">
-        <div class="段标题"><h2>战斗设置</h2><button type="submit" class="主按钮"><i data-lucide="rotate-ccw"></i>重新开始</button></div>
+        <div class="段标题"><h2>战斗设置</h2></div>
         <div id="关卡事实" class="敌方面板" aria-label="原包直读的关卡事实"></div>
         <div class="段标题"><h2>敌方技能</h2><label class="内联标签"><input id="手动随机" type="checkbox">手动选择随机分支</label></div><div id="技能目录" class="技能目录"></div>
       </form>
@@ -92,7 +92,7 @@
     </div>
   </aside>
   <div id="通知" role="status" aria-live="polite" hidden></div>
-  <dialog id="随机分支弹窗"><div class="弹窗标题"><h2>选择随机分支</h2></div><p id="随机分支说明"></p><div id="随机分支选项" class="随机分支选项"></div></dialog>
+  <dialog id="随机分支弹窗"><div class="弹窗标题"><h2>选择随机分支</h2></div><p id="随机分支说明"></p><section id="随机分支已结算" class="随机分支已结算" hidden aria-label="本操作已结算"><h3>本操作已结算 <small>后续尚未执行</small></h3><div id="随机分支结算列表"></div></section><div id="随机分支选项" class="随机分支选项"></div></dialog>
   <dialog id="详情弹窗"><div class="弹窗标题"><h2 id="详情标题">角色状态</h2><button class="图标按钮" data-close title="关闭" aria-label="关闭"><i data-lucide="x"></i></button></div><div id="详情正文"></div></dialog>
   <dialog id="角色编辑弹窗" class="角色编辑弹窗"><div class="弹窗标题"><h2 id="角色编辑标题">角色养成</h2><button class="图标按钮" data-close title="取消编辑" aria-label="取消编辑"><i data-lucide="x"></i></button></div><div id="角色编辑表"></div><div class="弹窗操作"><button id="保存池角色" class="主按钮"><i data-lucide="save"></i>保存角色</button></div></dialog>
   <datalist id="角色候选"></datalist>

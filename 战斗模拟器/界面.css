@@ -140,9 +140,20 @@ body.归档展开 main{padding-bottom:58dvh}
 .归档父行.有子.展开 td:first-child::before{transform:rotate(90deg)}
 .效果数{margin-left:8px;font-size:10px;color:var(--次墨);background:var(--底);border:1px solid var(--线);border-radius:99px;padding:0 7px;white-space:nowrap}
 .归档父行.展开 .效果数{color:var(--主);border-color:var(--主)}
+.行动跳转{display:inline-flex;align-items:center;gap:3px;margin-left:8px;white-space:nowrap}
+.行动跳转 svg{width:13px;height:13px}
 .归档子行 td{background:#fafcfb}
 .归档子行 td:nth-child(3){padding-left:26px;color:var(--次墨)}
 #归档日志全展开{font-size:11px;margin-left:auto}
+
+/* 随机分支选择前展示本操作已经确定的结算，未执行的后续效果不混入预览。 */
+.随机分支已结算{margin:14px 0;padding:12px;border:1px solid var(--线);border-radius:var(--圆角);background:var(--浅主)}
+.随机分支已结算 h3{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;font-size:13px}
+.随机分支已结算 h3 small{color:var(--次墨);font-size:11px}
+#随机分支结算列表{display:grid;gap:5px;max-height:220px;overflow:auto}
+.分支结算行{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:start;gap:8px;font-size:12px}
+.分支结算行>span:nth-child(2){min-width:0;overflow-wrap:anywhere}
+.分支结算行>strong{white-space:nowrap;font-variant-numeric:tabular-nums}
 
 /* 编队可搜索组合框：输入名称、别名或编号即过滤角色池候选，键盘上下选择、回车确认 */
 .编队组合{position:relative;flex:1;min-width:0}
