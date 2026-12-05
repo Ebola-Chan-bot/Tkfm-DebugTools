@@ -22,17 +22,24 @@
 .编队参数>.文字按钮{font-size:11px;gap:4px;padding:0;line-height:20px}.编队参数>.文字按钮 svg{width:14px;height:14px}
 .编队操作{flex-wrap:wrap;justify-content:flex-end;min-width:0;max-width:100%}.编队移除{margin-left:auto;width:28px;height:28px}
 .引用行{padding:4px 0;border-bottom:1px solid var(--线)}
-.引用表头,.引用主行{display:grid;grid-template-columns:minmax(200px,1.7fr) minmax(92px,.8fr) minmax(92px,.8fr) minmax(230px,1.8fr) 108px;gap:12px;align-items:center}
+.引用表头{display:none}
+.引用主行{display:grid;grid-template-columns:minmax(150px,1fr) minmax(86px,auto) minmax(78px,auto) minmax(120px,1.2fr) 108px;gap:6px 12px;align-items:center}
 .引用表头{padding:0 12px 8px;color:var(--次墨);font-size:11px;background:transparent}
 .引用主行{padding:10px 12px}
 .引用主行 select{width:100%;min-width:0;background:var(--纸);border:1px solid var(--线);border-radius:4px;padding:8px;font-size:12px;color:var(--墨)}
-.引用主行 .位置输入{min-width:0}
-.引用主行 .排序工具{display:flex;gap:2px;justify-self:end}
+.引用主行 .位置输入{min-width:0;display:flex;align-items:center;gap:8px}
+.引用主行 .位置输入>.站位标{flex:0 0 auto;white-space:nowrap}
+.引用主行 .位置输入>.编队组合{min-width:0}
+.引用主行 .面板结果{grid-column:auto;grid-row:auto;min-width:0}
+.引用主行 .排序工具{display:flex;gap:2px;justify-self:end;white-space:nowrap}
+.引用主行 .养成摘要:before{display:none;content:none}
 .养成摘要{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;min-width:0;font-size:11px;color:var(--次墨);line-height:20px}
 .养成摘要>span{overflow-wrap:anywhere}
 .养成摘要 .文字按钮{margin-left:0;font-size:11px;gap:4px;padding:0;line-height:20px}
 .养成摘要 .文字按钮 svg{width:14px;height:14px}
-@media(max-width:1200px){.引用表头{display:none}.引用主行{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.引用主行 .位置输入{grid-column:1/-1}.引用主行 .面板结果{grid-column:span 1}.引用主行>div[data-label]:before{display:block;content:attr(data-label);font-size:10px;color:var(--次墨);margin-bottom:4px}.引用主行 .排序工具{grid-column:1/-1;margin-top:4px}}
+@media(max-width:1200px){.引用主行{gap:6px 10px}.引用主行>div[data-label]:before{display:inline;content:attr(data-label) ' ';font-size:10px;color:var(--次墨);margin:0 4px 0 0}.引用主行 .面板结果 output{display:inline}}
+.引用主行 .养成摘要{flex-wrap:nowrap;gap:0 8px;overflow:hidden}.养成摘要>span{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.养成摘要 .文字按钮{flex-shrink:0}
+@media(max-width:760px){.引用主行{grid-template-columns:minmax(0,1fr) 108px}.引用主行 .位置输入{grid-column:1;grid-row:1}.引用主行 .面板结果{grid-column:auto;grid-row:2}.引用主行 .养成摘要{grid-column:1;grid-row:3;flex-wrap:nowrap}.引用主行 .排序工具{grid-column:2;grid-row:1}}
 .角色池筛选{display:flex;flex-wrap:nowrap;align-items:center;gap:10px;margin:0 0 14px}
 .角色池筛选 input[type=search]{flex:1 1 200px;min-width:0;background:var(--纸);border:1px solid var(--线);border-radius:4px;padding:9px 12px;font-size:13px;color:var(--墨)}
 .角色池筛选 select{flex:0 1 130px;width:130px;min-width:0;background:var(--纸);border:1px solid var(--线);border-radius:4px;padding:9px 10px;font-size:13px;color:var(--墨)}
