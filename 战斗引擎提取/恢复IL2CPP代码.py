@@ -218,16 +218,18 @@ def 核验代码注册表(命名空间, 镜像大小):
             break
         名称地址集.add(目标基址 + 位置)
         搜索起点 = 位置 + 1
-    for 偏移 in range(0, 镜像大小 - 24, 8):
-        if struct.unpack('<Q', bytes(模拟器.mem_read(目标基址 + 偏移, 8)))[0] not in 名称地址集:
+    for 序号, (名称指针,) in enumerate(struct.iter_unpack('<Q', memoryview(镜像)[:镜像大小 // 8 * 8])):
+        偏移 = 序号 * 8
+        if 名称指针 not in 名称地址集 or 偏移 + 24 > 镜像大小:
             continue
-        名称地址, 方法数量, 方法指针表 = struct.unpack('<QQQ', bytes(模拟器.mem_read(目标基址 + 偏移, 24)))
+        _, 方法数量, 方法指针表 = struct.unpack_from('<QQQ', 镜像, 偏移)
         if not 0 < 方法数量 < 200000 or not 目标基址 <= 方法指针表 < 目标基址 + 镜像大小 or 方法指针表 + 方法数量 * 8 > 目标基址 + 镜像大小:
             continue
-        入口 = struct.unpack('<Q', bytes(模拟器.mem_read(方法指针表, 8)))[0]
-        if not 目标基址 <= 入口 < 目标基址 + 镜像大小:
+        入口 = struct.unpack_from('<Q', 镜像, 方法指针表 - 目标基址)[0]
+        if not 目标基址 <= 入口 <= 目标基址 + 镜像大小 - 4:
             continue
-        指令 = next(Cs(CS_ARCH_ARM64, CS_MODE_ARM).disasm(bytes(模拟器.mem_read(入口, 4)), 入口), None)
+        入口偏移 = 入口 - 目标基址
+        指令 = next(Cs(CS_ARCH_ARM64, CS_MODE_ARM).disasm(镜像[入口偏移:入口偏移 + 4], 入口), None)
         if 指令 is None:
             continue
         return {'代码注册表可读': True, '代码生成模块偏移': 偏移, '方法数量': 方法数量, '方法指针表': 方法指针表}
@@ -267,6 +269,9 @@ def 恢复代码(工作目录):
     命名空间 = runpy.run_path(str(Path(__file__).resolve().with_name('NP自解密模拟.py')), run_name='连续恢复')
     if 命名空间['崩溃信息'][0] is not None:
         raise RuntimeError(f'宿主 DT_INIT 未正常完成：{命名空间["崩溃信息"][0]}')
+    宿主停止地址 = 命名空间['模拟器'].reg_read(UC_ARM64_REG_PC)
+    if not 命名空间['宿主已交接'] and 宿主停止地址 != 命名空间['返回地址']:
+        raise RuntimeError(f'宿主 DT_INIT 未返回且未到达交接点：PC={宿主停止地址:#x}，可调整宿主模拟超时微秒')
     初始化宿主(命名空间)
     原始数据, 加载段, 镜像大小, 动态标签, 文件偏移 = 加载目标库(命名空间)
     启用独立映射(命名空间, 镜像大小)

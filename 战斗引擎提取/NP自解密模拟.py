@@ -212,11 +212,18 @@ def 分配内存(大小, 清零=True):
 模拟文件表 = {}
 下一个文件描述符 = [100]
 文件描述符表 = {}   # 文件描述符 -> (路径, 位置)
+宿主交接待命 = __name__ == '连续恢复'
+宿主已交接 = False
 def 模拟打开(路径):
+    global 宿主交接待命, 宿主已交接
     文件描述符 = 下一个文件描述符[0]; 下一个文件描述符[0] += 1
     文件描述符表[文件描述符] = [路径, 0]
     try: 日志.write(f'OPEN fd={文件描述符} {路径}\n')
     except (NameError, ValueError): pass
+    if 宿主交接待命 and 路径 == '/dev/urandom':
+        宿主交接待命 = False
+        宿主已交接 = True
+        模拟器.emu_stop()
     return 文件描述符
 进程状态内容 = b'Name:\tapp\nState:\tR (running)\nTgid:\t12345\nPid:\t12345\nPPid:\t1000\nTracerPid:\t0\nUid:\t10234\t10234\t10234\t10234\nGid:\t10234\nThreads:\t8\n'
 进程映射内容 = (f'{基址:08x}-{基址+0x1d0000:08x} r-xp 00000000 fd:00 1234 /data/app/lib/arm64/libcompatible.so\n'
@@ -562,7 +569,7 @@ def 处理导入(名称, 引擎):
         日志.write('!! fork called — returning fake child pid to parent\n'); 返回值 = 23456
     elif 名称 == 'kill':
         日志.write(f'!! kill(pid={x[0]}, sig={x[1]}) — NP DETECTION TRIGGERED?\n'); 返回值 = 0
-    elif 名称 in ('exit', '_exit', 'abort'):
+    elif 名称.removeprefix('dlsym:') in ('exit', '_exit', 'abort'):
         日志.write(f'!! {名称}({x[0]}) — stopping\n'); 已停止[0] = True; 引擎.emu_stop()
     elif 名称 in ('clock_gettime', 'gettimeofday'):
         if x[1]: 模拟器.mem_write(x[1], struct.pack('<QQ', 1700000000, 0))
@@ -941,11 +948,18 @@ print('DT_INIT @', hex(初始化入口), 'vaddr', hex(d['DT_INIT'][0]), flush=Tr
 # 生产路径在同一个 Unicorn 实例中继续执行，不做跨进程快照恢复。显式调试时仍可只运行宿主 DT_INIT 并保存完整现场。
 模拟器.reg_write(UC_ARM64_REG_LR, 返回地址)
 try:
-    模拟器.emu_start(初始化入口, 返回地址, timeout=int(os.environ.get('模拟超时微秒', '10000000')), count=2_000_000_000)
-    print('init returned OK' if not 已停止[0] else 'init stopped early')
+    模拟器.emu_start(初始化入口, 返回地址, timeout=int(os.environ.get('宿主模拟超时微秒', '120000000')), count=2_000_000_000)
+    if 宿主已交接:
+        print('宿主 DT_INIT 到达恢复交接点')
+    elif 模拟器.reg_read(UC_ARM64_REG_PC) == 返回地址:
+        print('init returned OK')
+    else:
+        print('init stopped early')
 except UcError as e:
     程序计数器 = 模拟器.reg_read(UC_ARM64_REG_PC)
     print('EMU ERROR:', e, 'PC=', hex(程序计数器), 'vaddr=', hex(程序计数器 - 基址))
+finally:
+    宿主交接待命 = False
 print('blocks:', 基本块计数[0])
 print('svc calls:', len(系统调用日志), 'heap used:', hex(堆指针[0] - 堆基址))
 print('final PC:', hex(模拟器.reg_read(UC_ARM64_REG_PC)), 'LR:', hex(模拟器.reg_read(UC_ARM64_REG_LR)))

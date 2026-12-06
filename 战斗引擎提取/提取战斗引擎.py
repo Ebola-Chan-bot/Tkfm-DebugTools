@@ -274,6 +274,41 @@ def 从快照恢复代码(快照路径: str, 输出目录: pathlib.Path, 战斗�
     return 从目标内存恢复代码(目标数据, 输出目录, 战斗方法列表)
 
 
+def 提取AI目标跳表(目标数据, 指令列表, 函数起点, 函数长度):
+    from capstone.arm64_const import ARM64_OP_IMM, ARM64_OP_MEM, ARM64_SFT_LSL
+
+    候选 = []
+    for 序号 in range(len(指令列表) - 8):
+        指令组 = 指令列表[序号:序号 + 9]
+        if [项.mnemonic for 项 in 指令组] != ['cmp', 'b.hi', 'adrp', 'and', 'add', 'adr', 'ldrh', 'add', 'br']:
+            continue
+        比较, _, 页, 索引, 表, 基准, 读取, 计算, 分派 = (项.operands for 项 in 指令组)
+        读取地址 = 读取[1]
+        if not (
+            all(项.type == ARM64_OP_IMM for 项 in (比较[1], 页[1], 索引[2], 表[2], 基准[1]))
+            and 索引[2].imm == 255
+            and 读取地址.type == ARM64_OP_MEM
+            and 读取地址.shift.type == ARM64_SFT_LSL and 读取地址.shift.value == 1
+            and 页[0].reg == 表[0].reg == 表[1].reg == 读取地址.mem.base
+            and 索引[0].reg == 读取地址.mem.index
+            and 基准[0].reg == 计算[0].reg == 计算[1].reg == 分派[0].reg
+            and 指令组[6].reg_name(读取[0].reg)[1:] == 指令组[7].reg_name(计算[2].reg)[1:]
+            and 计算[2].shift.type == ARM64_SFT_LSL and 计算[2].shift.value == 2
+        ):
+            continue
+        表起点 = 页[1].imm + 表[2].imm
+        项数 = 比较[1].imm + 1
+        if not (0 < 项数 <= 256 and 0 <= 表起点 <= len(目标数据) - 项数 * 2):
+            continue
+        表项 = struct.unpack_from(f'<{项数}H', 目标数据, 表起点)
+        地址列 = [基准[1].imm + 偏移 * 4 for 偏移 in 表项]
+        if all(函数起点 <= 地址 < 函数起点 + 函数长度 for 地址 in 地址列):
+            候选.append((表起点, 地址列))
+    if len(候选) != 1:
+        raise ValueError(f'SetAITarget 需要唯一有效的目标跳表，实际找到 {len(候选)} 个')
+    return 候选[0]
+
+
 def 从目标内存恢复代码(目标数据: bytes, 输出目录: pathlib.Path, 战斗方法列表: list):
     from capstone import Cs, CS_ARCH_ARM64, CS_MODE_ARM
     基址 = 0x8000000000
@@ -315,6 +350,8 @@ def 从目标内存恢复代码(目标数据: bytes, 输出目录: pathlib.Path,
 
     汇编目录 = 输出目录 / "战斗汇编"
     汇编目录.mkdir(exist_ok=True)
+    跳表路径 = 输出目录 / "AI目标跳表.csv"
+    跳表路径.unlink(missing_ok=True)
     for 旧文件 in [*汇编目录.glob("*.asm"), *汇编目录.glob("*.汇编.txt")]:
         旧文件.unlink()
     已提取数 = 0
@@ -338,7 +375,16 @@ def 从目标内存恢复代码(目标数据: bytes, 输出目录: pathlib.Path,
         文件名 = f"{idx:06d}_{安全名称}.asm"
         输出文件 = 汇编目录 / 文件名
 
+        是AI目标方法 = m.get('_类型') == 'BattleSys' and m['名称'] == 'SetAITarget'
+        反汇编器.detail = 是AI目标方法
         lines = list(反汇编器.disasm(机器码, off))
+        if 是AI目标方法:
+            表起点, 地址列 = 提取AI目标跳表(目标数据, lines, off, 函数长度)
+            with 跳表路径.open('w', encoding='utf-8-sig', newline='') as 文件:
+                写入 = csv.writer(文件)
+                写入.writerow(['目标码', '表项偏移', '分支偏移', '分支虚拟地址'])
+                写入.writerows((编号, hex(表起点 + 编号 * 2), hex(地址), hex(基址 + 地址)) for 编号, 地址 in enumerate(地址列))
+            print(f'  AI 目标跳表: {len(地址列)} 项 → {跳表路径}')
         with 输出文件.open("w") as f:
             f.write(f"; {m.get('_类型', '?')}.{m['名称']}\n")
             f.write(f"; method_index={idx} token=0x{m['令牌']:08x}\n")
