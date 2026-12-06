@@ -154,6 +154,7 @@ body.归档展开 main{padding-bottom:58dvh}
 #归档日志全展开{font-size:11px;margin-left:auto}
 
 /* 随机分支选择前展示本操作已经确定的结算，未执行的后续效果不混入预览。 */
+#随机分支效果{margin-top:8px;white-space:pre-wrap;overflow-wrap:anywhere}
 .随机分支已结算{margin:14px 0;padding:12px;border:1px solid var(--线);border-radius:var(--圆角);background:var(--浅主)}
 .随机分支已结算 h3{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;font-size:13px}
 .随机分支已结算 h3 small{color:var(--次墨);font-size:11px}
