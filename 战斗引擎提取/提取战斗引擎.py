@@ -47,6 +47,19 @@ import sys, os, struct, hashlib, zipfile, pathlib, csv, io, bisect, subprocess
     'GetStageValue', 'GetHPValue', 'GetHashStr', 'ShowLog',
 ]
 
+关键类型方法 = {
+    'AI': {
+        'PveAiAction', 'SetQualityAndCheckSkill', 'checkActCondition', 'checkCondition',
+        'chkIsCanUseSkill', 'get_TurnUseSkill', 'get_HasUseSkill', 'GetRandomChooseAct', 'SetSPAction',
+    },
+    'BattleSys': {'get_LiveTeamCharDatas', 'get_LiveEnemyCharDatas', 'SelectEnemyToClearSPAction'},
+    'BattlePhaseCtrl': {'Emulator_CheckPhase'},
+}
+
+AI跳表产物 = {
+    ('BattleSys', 'SetAITarget'): ('AI目标跳表.csv', '目标码', 0),
+    ('AI', 'checkCondition'): ('AI条件跳表.csv', '条件码', 1),
+}
 
 # ─── 元数据解密 ────────────────────────────────────────────────
 def 解密元数据(加密数据: bytes, 静态密钥: bytes) -> bytes:
@@ -232,15 +245,18 @@ def 收集战斗方法(解析结果: dict):
             m = 解析结果["方法列表"][j]
             if m["声明类型"] == ti:
                 m["_类型"] = 类型信息["完整名"]
-                m["_是否关键"] = m["名称"] in 关键方法名
+                m["_是否关键"] = m["名称"] in 关键方法名 or m["名称"] in 关键类型方法.get(类型信息["名称"], ())
                 战斗方法列表.append(m)
 
     # 也收集不在战斗类型中但名字匹配的方法
     已收集索引 = {m["索引"] for m in 战斗方法列表}
     for m in 解析结果["方法列表"]:
-        if m["索引"] not in 已收集索引 and m["名称"] in 关键方法名:
-            类型信息 = 解析结果["类型表"].get(m["声明类型"])
-            m["_类型"] = 类型信息["名称"] if 类型信息 else f"type{m['声明类型']}"
+        if m["索引"] in 已收集索引:
+            continue
+        类型信息 = 解析结果["类型表"].get(m["声明类型"])
+        类型名称 = 类型信息["名称"] if 类型信息 else f"type{m['声明类型']}"
+        if m["名称"] in 关键方法名 or m["名称"] in 关键类型方法.get(类型名称, ()):
+            m["_类型"] = 类型名称
             m["_是否关键"] = True
             战斗方法列表.append(m)
 
@@ -274,25 +290,37 @@ def 从快照恢复代码(快照路径: str, 输出目录: pathlib.Path, 战斗�
     return 从目标内存恢复代码(目标数据, 输出目录, 战斗方法列表)
 
 
-def 提取AI目标跳表(目标数据, 指令列表, 函数起点, 函数长度):
+def 提取AI跳表(目标数据, 指令列表, 函数起点, 函数长度, 首码):
     from capstone.arm64_const import ARM64_OP_IMM, ARM64_OP_MEM, ARM64_SFT_LSL
 
+    if 首码 == 1:
+        指令形状 = ('sub', 'cmp', 'b.hi', 'ldr', 'ldr', 'adrp', 'add', 'adr', 'ldrh', 'add', 'add', 'mov', 'br')
+    else:
+        指令形状 = ('cmp', 'b.hi', 'adrp', 'and', 'add', 'adr', 'ldrh', 'add', 'br')
+
     候选 = []
-    for 序号 in range(len(指令列表) - 8):
-        指令组 = 指令列表[序号:序号 + 9]
-        if [项.mnemonic for 项 in 指令组] != ['cmp', 'b.hi', 'adrp', 'and', 'add', 'adr', 'ldrh', 'add', 'br']:
+    for 序号 in range(len(指令列表) - len(指令形状) + 1):
+        指令组 = 指令列表[序号:序号 + len(指令形状)]
+        if tuple(项.mnemonic for 项 in 指令组) != 指令形状:
             continue
-        比较, _, 页, 索引, 表, 基准, 读取, 计算, 分派 = (项.operands for 项 in 指令组)
+        if 首码 == 1:
+            索引指令, 比较指令, _, _, _, 页指令, 表指令, 基准指令, 读取指令, 计算指令, _, _, 分派指令 = 指令组
+        else:
+            比较指令, _, 页指令, 索引指令, 表指令, 基准指令, 读取指令, 计算指令, 分派指令 = 指令组
+        比较, 页, 索引, 表, 基准, 读取, 计算, 分派 = (
+            项.operands for 项 in (比较指令, 页指令, 索引指令, 表指令, 基准指令, 读取指令, 计算指令, 分派指令)
+        )
         读取地址 = 读取[1]
         if not (
             all(项.type == ARM64_OP_IMM for 项 in (比较[1], 页[1], 索引[2], 表[2], 基准[1]))
-            and 索引[2].imm == 255
+            and 索引[2].imm == (1 if 首码 == 1 else 255)
             and 读取地址.type == ARM64_OP_MEM
             and 读取地址.shift.type == ARM64_SFT_LSL and 读取地址.shift.value == 1
             and 页[0].reg == 表[0].reg == 表[1].reg == 读取地址.mem.base
-            and 索引[0].reg == 读取地址.mem.index
+            and 索引指令.reg_name(索引[0].reg)[1:] == 读取指令.reg_name(读取地址.mem.index)[1:]
+            and 比较指令.reg_name(比较[0].reg)[1:] == 索引指令.reg_name(索引[0].reg)[1:]
             and 基准[0].reg == 计算[0].reg == 计算[1].reg == 分派[0].reg
-            and 指令组[6].reg_name(读取[0].reg)[1:] == 指令组[7].reg_name(计算[2].reg)[1:]
+            and 读取指令.reg_name(读取[0].reg)[1:] == 计算指令.reg_name(计算[2].reg)[1:]
             and 计算[2].shift.type == ARM64_SFT_LSL and 计算[2].shift.value == 2
         ):
             continue
@@ -305,7 +333,7 @@ def 提取AI目标跳表(目标数据, 指令列表, 函数起点, 函数长度)
         if all(函数起点 <= 地址 < 函数起点 + 函数长度 for 地址 in 地址列):
             候选.append((表起点, 地址列))
     if len(候选) != 1:
-        raise ValueError(f'SetAITarget 需要唯一有效的目标跳表，实际找到 {len(候选)} 个')
+        raise ValueError(f'{"checkCondition" if 首码 == 1 else "SetAITarget"} 需要唯一有效的跳表，实际找到 {len(候选)} 个')
     return 候选[0]
 
 
@@ -350,10 +378,11 @@ def 从目标内存恢复代码(目标数据: bytes, 输出目录: pathlib.Path,
 
     汇编目录 = 输出目录 / "战斗汇编"
     汇编目录.mkdir(exist_ok=True)
-    跳表路径 = 输出目录 / "AI目标跳表.csv"
-    跳表路径.unlink(missing_ok=True)
+    for 文件名, _, _ in AI跳表产物.values():
+        (输出目录 / 文件名).unlink(missing_ok=True)
     for 旧文件 in [*汇编目录.glob("*.asm"), *汇编目录.glob("*.汇编.txt")]:
         旧文件.unlink()
+    待导出跳表 = []
     已提取数 = 0
 
     for m in 战斗方法列表:
@@ -375,16 +404,13 @@ def 从目标内存恢复代码(目标数据: bytes, 输出目录: pathlib.Path,
         文件名 = f"{idx:06d}_{安全名称}.asm"
         输出文件 = 汇编目录 / 文件名
 
-        是AI目标方法 = m.get('_类型') == 'BattleSys' and m['名称'] == 'SetAITarget'
-        反汇编器.detail = 是AI目标方法
+        跳表规格 = AI跳表产物.get((m.get('_类型'), m['名称']))
+        反汇编器.detail = 跳表规格 is not None
         lines = list(反汇编器.disasm(机器码, off))
-        if 是AI目标方法:
-            表起点, 地址列 = 提取AI目标跳表(目标数据, lines, off, 函数长度)
-            with 跳表路径.open('w', encoding='utf-8-sig', newline='') as 文件:
-                写入 = csv.writer(文件)
-                写入.writerow(['目标码', '表项偏移', '分支偏移', '分支虚拟地址'])
-                写入.writerows((编号, hex(表起点 + 编号 * 2), hex(地址), hex(基址 + 地址)) for 编号, 地址 in enumerate(地址列))
-            print(f'  AI 目标跳表: {len(地址列)} 项 → {跳表路径}')
+        if 跳表规格 is not None:
+            文件名, 码名, 首码 = 跳表规格
+            表起点, 地址列 = 提取AI跳表(目标数据, lines, off, 函数长度, 首码)
+            待导出跳表.append((输出目录 / 文件名, 码名, 首码, 表起点, 地址列))
         with 输出文件.open("w") as f:
             f.write(f"; {m.get('_类型', '?')}.{m['名称']}\n")
             f.write(f"; method_index={idx} token=0x{m['令牌']:08x}\n")
@@ -398,6 +424,12 @@ def 从目标内存恢复代码(目标数据: bytes, 输出目录: pathlib.Path,
     if 已提取数 != len(战斗方法列表):
         print(f"  [X] 有 {len(战斗方法列表) - 已提取数} 个战斗方法未能导出，不将部分结果标为成功")
         return False
+    for 路径, 码名, 首码, 表起点, 地址列 in 待导出跳表:
+        with 路径.open('w', encoding='utf-8-sig', newline='') as 文件:
+            写入 = csv.writer(文件)
+            写入.writerow([码名, '表项偏移', '分支偏移', '分支虚拟地址'])
+            写入.writerows((首码 + 序号, hex(表起点 + 序号 * 2), hex(地址), hex(基址 + 地址)) for 序号, 地址 in enumerate(地址列))
+        print(f'  {路径.stem}: {len(地址列)} 项 → {路径}')
     return True
 
 
