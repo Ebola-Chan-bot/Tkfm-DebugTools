@@ -117,13 +117,16 @@ function 可撤销动作() {
 function 开局行动日志(当前状态 = 状态) {
     // 开局机制日志本就由随机目标解析逐条记录；补一条“行动”父项使它们与其他行动一样出现在最近行动，并默认展开让随机性直接可见。
     if (!当前状态 || !有开局动作() || 游标 < 1) return [];
-    const 前缀 = 当前状态.日志.filter(项 => [枚举.系统, 枚举.机制].includes(项.类别));
+    const 前缀 = 当前状态.日志.filter(项 => 项.操作序号 == null && [枚举.系统, 枚举.机制].includes(项.类别));
     if (!前缀.some(项 => 项.类别 === 枚举.机制)) return [];
     return [{ 回合: 1, 类别: 枚举.行动, 内容: `开局初始化 · ${可撤销开局() ? '手动随机分支' : '自动随机分支'} · ${当前状态.队伍.length}名队员`, 数值: null, 目标: null, 批次: null, 归属: null, 结算组: null, 操作序号: 1, 开局动作: true }, ...前缀];
 }
 
 function 行动显示日志() {
-    return [...开局行动日志(), ...(状态?.日志.filter(项 => ![枚举.AI, 枚举.系统, 枚举.机制].includes(项.类别)) ?? [])];
+    const 开局日志 = 开局行动日志();
+    const 日志 = 状态?.日志.filter(项 => 项.类别 !== 枚举.AI && 项.类别 !== 枚举.系统
+        && !(开局日志.length && 项.类别 === 枚举.机制 && 项.操作序号 == null)) ?? [];
+    return [...开局日志, ...日志];
 }
 
 function 重放至游标(配置, 操作, 目标游标) {
@@ -246,8 +249,7 @@ function 规范化记录(记录) {
     const 原队伍 = 记录.队伍 ?? 原配置.队伍 ?? [];
     const 新游标 = 记录.游标 ?? 记录.操作列表.length;
     if (!Number.isInteger(新游标) || 新游标 < 0 || 新游标 > 记录.操作列表.length) throw new Error('记录游标无效');
-    // 未开始的记录不应带操作或玩家队伍；但固定队关卡的队伍是关卡事实快照（创建关卡配置 未开始也填固定队，战斗记录 原样落盘供展示），导入时本就忽略重算，不算脏记录——否则固定队未开始存档每次载入必被判"无法回放"。
-    if (记录.未开始 && (记录.操作列表.length || (!是否固定队关卡(关卡) && 原队伍.length))) throw new Error('未开始的战斗记录无效');
+    if (记录.未开始 && 记录.操作列表.length) throw new Error('未开始的战斗记录无效');
     // 队伍按 编号+养成 重建完整单位（校验文件编队=编队文件导入同一管线）：新记录只存养成字段+展示用名称；旧全量记录自带的名称/面板/技能模型等冗余字段一律忽略，按当前原包数据重算。
     const 队伍 = 是否固定队关卡(关卡) ? null : (原队伍.length ? 校验文件编队(原队伍) : []);
     const 新配置 = 创建关卡配置(关卡, 队伍);
@@ -426,7 +428,7 @@ function 关闭归档面板() {
     document.body.classList.remove('归档展开');
 }
 
-async function 载入本地记录(关卡) {
+async function 载入本地记录(关卡, 延迟固定队开战 = false) {
     const 键 = 关卡存档键(关卡);
     // 本标签已有独立记录时只读它；否则把旧的共享记录作为首次打开的只读来源，后续保存只写本标签，不回写共享槽。
     const 已存 = localStorage.getItem(键) ?? localStorage.getItem(旧共享存档键(关卡));
@@ -449,8 +451,7 @@ async function 载入本地记录(关卡) {
         配置 = { ...创建关卡配置(关卡), 手动随机: 全局手动随机 };
         状态 = null; 操作列表 = []; 游标 = 0;
     }
-    // 固定队关卡无需手动编队也无需点开始：载入后仍处于未开战（无存档/未开始存档/回放失败已备份）就直接按 AssignParty_C 自动开战，与 #应用编队 固定队分支同一入口（创建关卡配置 内部强制官方固定队）。
-    if (是否固定队关卡(关卡) && !状态) await 应用新配置(创建关卡配置(关卡));
+    if (是否固定队关卡(关卡) && !已存 && !延迟固定队开战) await 应用新配置(创建关卡配置(关卡));
 }
 
 function 图标刷新() {
@@ -622,19 +623,18 @@ function 渲染未开战() {
     查('#总伤害').textContent = '0';
     查('#本回合回复').textContent = '0';
     查('#本回合承伤').textContent = '0';
-    // 固定队关卡在 载入本地记录 末尾已自动开战，未开战态只在自动开战失败时短暂可见：存活分母用官方固定队人数，空状态展示固定队名单不引导手动编队；普通关卡仍引导去编队页。
     const 固定队 = 是否固定队关卡(配置.关卡) ? 固定队伍(配置.关卡) : null;
-    查('#存活').innerHTML = `0 <small>/ ${固定队 ? 固定队.length : 玩家编队.length}</small>`;
+    查('#存活').innerHTML = `0 <small>/ ${配置.队伍.length || 玩家编队.length}</small>`;
     查('#阶段').textContent = '未开始';
     查('#撤销').disabled = true;
     查('#重做').disabled = !(游标 === 0 && 有开局动作());
     查('#旧记录栏').hidden = true;
     查('#AI预览').innerHTML = '';
     const 待执行开局 = 可撤销开局() && 游标 === 0;
-    查('#角色队伍').innerHTML = 固定队
-        ? `<div class="空状态"><i data-lucide="lock-keyhole"></i><h3>战斗尚未开始</h3><p>试玩关卡使用官方固定队伍：${固定队.map(单位 => 转义(单位.全名)).join(' / ')}，无需编队，载入后自动开战。</p></div>`
-        : 待执行开局
-            ? '<div class="空状态"><i data-lucide="swords"></i><h3>开局初始化</h3><p>执行开局动作会重新选择随机分支；也可点击重做沿用原选择。</p><button type="button" class="主按钮" data-action="开战初始化">执行开局初始化</button></div>'
+    查('#角色队伍').innerHTML = 待执行开局
+        ? '<div class="空状态"><i data-lucide="swords"></i><h3>开局初始化</h3><p>执行开局动作会重新选择随机分支；也可点击重做沿用原选择。</p><button type="button" class="主按钮" data-action="开战初始化">执行开局初始化</button></div>'
+        : 配置.队伍.length
+            ? `<div class="空状态"><i data-lucide="swords"></i><h3>战斗尚未开始</h3>${固定队 ? `<p>${固定队.map(单位 => 转义(单位.全名)).join(' / ')}</p>` : ''}<button type="button" class="主按钮" data-action="开始战斗">开始战斗</button></div>`
             : '<div class="空状态"><i data-lucide="swords"></i><h3>战斗尚未开始</h3><p>到「编队」页从角色池选择角色并应用后即可开战</p></div>';
     查('#结局').hidden = true;
     查('#最近日志').innerHTML = 日志行([]);
@@ -1361,11 +1361,11 @@ function 角色详情(位置) {
         ...Object.fromEntries(['编号', '羁绊', '星级', '调教', '普通等级', 'ELV突破等级', '潜力等级', '潜力节点', '解放', '技能版本'].map(字段 => [字段, 单位[字段] ?? null])),
         ELv技能: [...(单位.ELv技能 || [])].sort((前, 后) => 前 - 后),
     })));
-    // 切出前先保存原关卡槽，再生成独立历史归档；普通→固定队试玩也会自动开战并覆盖目标记录，不能只依赖各关卡的单一存档槽。
+    // 切出前保存原关卡槽，并归档当前行动记录。
     存档();
     const 已归档 = 归档当前战斗('切换关卡时自动归档');
     if (操作列表.length && !已归档) { 事件.target.value = String(原关卡); throw new Error('旧战斗未能归档，已取消切换'); }
-    await 载入本地记录(关卡);
+    await 载入本地记录(关卡, true);
     if (!是否固定队关卡(关卡) && 当前队伍.length && 编队标识(配置.队伍) !== 编队标识(当前队伍)) {
         const 新配置 = { ...配置, 队伍: 当前队伍, 随机种子: (Math.random() * 4294967296) >>> 0 };
         const 键 = 关卡存档键(关卡);
@@ -1378,7 +1378,8 @@ function 角色详情(位置) {
             localStorage.setItem(`${键}-最近编队切换备份`, 备份键);
             旧记录备份 = 原记录;
         }
-        await 应用新配置(新配置);
+        配置 = 新配置;
+        状态 = null; 操作列表 = []; 游标 = 0;
     }
     攻击目标 = 0;
     const 地址 = new URL(location.href);
@@ -1409,6 +1410,7 @@ function 角色详情(位置) {
     if (详情) return 角色详情(Number(详情.dataset.detail));
     const 按钮 = 事件.target.closest('[data-action]');
     if (!按钮) return;
+    if (按钮.dataset.action === '开始战斗') return await 应用新配置(配置);
     if (按钮.dataset.action === '开战初始化') return await 执行({ 类型: 枚举.系统, 动作: '开战初始化' });
     await 执行({ 类型: 枚举.角色, 位置: Number(按钮.dataset.position), 动作: 枚举[按钮.dataset.action], 目标: 攻击目标 });
 }));

@@ -69,7 +69,7 @@ function 翻译记录(项, 记录) {
         case 1: return 基础效果(项, 枚举.伤害, { 基准: 枚举.自身攻击, 倍率: p[10] / 1000, 真实: false });
         // 效果2的SkillEffect行是type1/effect2/tp1=1；CalculateEffResult在0x23f3604读取目标最大HP，经0x23f3630汇入公共尾段，tp1=1于0x23f3784以w5=0调用GetDamageValue，普通路径包含GetPropertyRate属性克制；不能误标为tp1=2才使用的真实伤害路径。
         case 2: return 基础效果(项, 枚举.伤害, { 基准: 枚举.目标生命上限, 倍率: (p[10] || 1) / 10000, 真实: false });
-        case 3: return 基础效果(项, 枚举.无效果);
+        case 3: return 基础效果(项, 枚举.持续伤害, { 基准: 枚举.自身攻击, 倍率: p[10] / 1000, 持续: p[14] });
         case 4: return 基础效果(项, 枚举.持续伤害, { 基准: 枚举.目标生命上限, 倍率: (p[10] || 1) / 10000, 持续: p[14] });
         case 5: return 基础效果(项, 枚举.伤害, { 基准: 枚举.目标生命上限, 倍率, 真实: true });
         case 7: return 基础效果(项, 枚举.治疗, { 基准: 枚举.自身攻击, 倍率: p[10] / 1000, 真实: false });
