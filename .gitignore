@@ -1,5 +1,6 @@
 node_modules/
 dist/
+战斗模拟器/角色头像缓存/
 *.log
 *.cpuprofile
 *.bak-*

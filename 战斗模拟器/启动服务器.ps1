@@ -60,7 +60,7 @@ function 运行节点命令([string]$节点程序, [string[]]$参数) {
 
 function 获取源码指纹 {
     # 聚合全部构建输入的 SHA-256：构建.mjs 的文件列表 + 构建脚本自身 + 离线工作器 + package.json/依赖锁
-    # （锁定 lucide 等构建期取用的 node_modules 产物版本）+ 真实角色目录引用的每张头像源图。
+    # （锁定 lucide 等构建期取用的 node_modules 产物版本）+ 随仓库维护的头像和职业图标。
     # 文件列表直接从 构建.mjs 解析，构建清单增删文件时此处自动跟随；解析失败或任一输入缺失返回 $null，
     # 调用方按"必须重建"兜底，绝不把无法确认的状态当成"没改"。
     $构建脚本 = Join-Path $PSScriptRoot '构建.mjs'
@@ -69,10 +69,11 @@ function 获取源码指纹 {
     if (-not $清单匹配.Success) { return $null }
     $输入表 = @('package.json', 'package-lock.json', '构建.mjs', '离线.js')
     $输入表 += @([regex]::Matches($清单匹配.Groups[1].Value, "'([^']+)'") | ForEach-Object { $_.Groups[1].Value })
-    $目录文件 = Join-Path $PSScriptRoot '真实角色目录.json'
-    if (-not (Test-Path -LiteralPath $目录文件 -PathType Leaf)) { return $null }
-    $角色目录 = Get-Content -LiteralPath $目录文件 -Raw | ConvertFrom-Json
-    foreach ($单位 in $角色目录) { $输入表 += ('..\..\tenkaassist\images\characters\cs{0}_0_0.webp' -f $单位.编号) }
+    $输入表 += @('attacker', 'healer', 'protector', 'supporter', 'obstructer' | ForEach-Object { "职业图标/$_.png" })
+    $补充目录 = Join-Path $PSScriptRoot '角色头像补充'
+    if (Test-Path -LiteralPath $补充目录 -PathType Container) {
+        $输入表 += @(Get-ChildItem -LiteralPath $补充目录 -File -Filter '*.webp' | Sort-Object Name | ForEach-Object { "角色头像补充/$($_.Name)" })
+    }
     $行表 = foreach ($文件 in $输入表) {
         $完整 = Join-Path $PSScriptRoot $文件
         if (-not (Test-Path -LiteralPath $完整 -PathType Leaf)) { return $null }

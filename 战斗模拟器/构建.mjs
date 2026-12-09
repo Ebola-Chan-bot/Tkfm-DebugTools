@@ -22,27 +22,51 @@ await 文件系统.mkdir(路径.join(输出, '职业图标'), { recursive: true 
 for (const 名称 of ['attacker', 'healer', 'protector', 'supporter', 'obstructer']) await 文件系统.copyFile(路径.join(根目录, '职业图标', `${名称}.png`), 路径.join(输出, '职业图标', `${名称}.png`));
 await 文件系统.mkdir(路径.join(输出, '角色头像'), { recursive: true });
 const 角色目录 = (await import('./角色显示.mjs')).default;
-const 头像源目录 = 路径.resolve(根目录, '../../tenkaassist/images/characters');
-for (const 单位 of 角色目录) {
-    const 文件名 = `cs${单位.编号}_0_0.webp`;
-    await 文件系统.copyFile(路径.join(头像源目录, 文件名), 路径.join(输出, '角色头像', 文件名));
-}
-// 补充头像：不在188角色目录内的敌方登场角色（如SP1海鲜精力汤47359，从原包charpics bundle的Texture2D提取，头像是Texture2D而非Sprite），目录手工维护、整目录拷入dist并参与缓存指纹。
 const 补充目录 = 路径.join(根目录, '角色头像补充');
-const 补充文件 = (await 文件系统.readdir(补充目录).catch(() => [])).filter(文件 => 文件.endsWith('.webp'));
-for (const 文件 of 补充文件) await 文件系统.copyFile(路径.join(补充目录, 文件), 路径.join(输出, '角色头像', 文件));
-// 关卡首领及试玩角色头像自动补拷：关卡列表的登场角色可能不在188玩家目录（如试玩训练人偶10922），此前靠手工放 dist 会被整目录重建删掉致破图；按关卡列表逐关检查，缺的从 tenkaassist 头像库补拷并入缓存指纹，两源都没有则显式报错不静默漏图。
+const 补充文件 = (await 文件系统.readdir(补充目录).catch(错误 => {
+    if (错误.code !== 'ENOENT') throw 错误;
+    return [];
+})).filter(文件 => 文件.endsWith('.webp'));
+const 补充头像 = new Set(补充文件);
 const { 关卡列表 } = await import('./关卡数据.mjs');
-const 关卡头像文件 = [];
-for (const 关卡 of 关卡列表) for (const 头像 of [关卡.头像, 关卡.试玩头像]) {
-    const 文件名 = 路径.basename(头像 || '');
-    if (!文件名) continue;
+const 头像文件 = [...new Set([
+    ...角色目录.map(单位 => `cs${单位.编号}_0_0.webp`),
+    ...关卡列表.flatMap(关卡 => [关卡.头像, 关卡.试玩头像].filter(Boolean).map(头像 => 路径.basename(头像))),
+    ...补充文件,
+])].sort();
+const 头像缓存 = 路径.join(根目录, '角色头像缓存');
+await 文件系统.mkdir(头像缓存, { recursive: true });
+const 占位头像 = await 图像({ create: { width: 96, height: 96, channels: 3, background: '#dce5e2' } }).webp().toBuffer();
+
+async function 发布头像(文件名) {
     const 目标 = 路径.join(输出, '角色头像', 文件名);
-    try { await 文件系统.access(目标); } catch {
-        await 文件系统.copyFile(路径.join(头像源目录, 文件名), 目标).catch(() => { throw new Error(`关卡${关卡.编号}镜面头像 ${文件名} 在 tenkaassist 头像库与角色头像补充目录均缺失`); });
+    if (补充头像.has(文件名)) {
+        await 文件系统.copyFile(路径.join(补充目录, 文件名), 目标);
+        return;
     }
-    if (!关卡头像文件.includes(`角色头像/${文件名}`) && !补充文件.includes(文件名) && !角色目录.some(单位 => `cs${单位.编号}_0_0.webp` === 文件名)) 关卡头像文件.push(`角色头像/${文件名}`);
+    const 缓存路径 = 路径.join(头像缓存, 文件名);
+    try {
+        await 文件系统.copyFile(缓存路径, 目标);
+        return;
+    } catch (错误) {
+        if (错误.code !== 'ENOENT') throw 错误;
+    }
+    let 图片;
+    try {
+        const 地址 = new URL(encodeURIComponent(文件名), 'https://inittt.github.io/tenkaassist/images/characters/');
+        const 响应 = await fetch(地址, { signal: AbortSignal.timeout(5000) });
+        if (!响应.ok) throw new Error(`HTTP ${响应.status}`);
+        图片 = Buffer.from(await 响应.arrayBuffer());
+        if ((await 图像(图片).metadata()).format !== 'webp') throw new Error('响应不是 WebP');
+    } catch (错误) {
+        console.warn(`头像 ${文件名} 下载失败，使用占位图：${错误.message}`);
+        await 文件系统.writeFile(目标, 占位头像);
+        return;
+    }
+    await 文件系统.writeFile(缓存路径, 图片);
+    await 文件系统.copyFile(缓存路径, 目标);
 }
+for (let 起点 = 0; 起点 < 头像文件.length; 起点 += 16) await Promise.all(头像文件.slice(起点, 起点 + 16).map(发布头像));
 
 const 镜面 = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
 <defs><linearGradient id="glass" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#122d32"/><stop offset=".48" stop-color="#7ab8b4"/><stop offset=".52" stop-color="#18494b"/><stop offset="1" stop-color="#061a20"/></linearGradient><linearGradient id="metal" x2="1" y2="1"><stop stop-color="#e4cf8c"/><stop offset=".5" stop-color="#9e8654"/><stop offset="1" stop-color="#f3df9c"/></linearGradient></defs>
@@ -58,8 +82,8 @@ for (const 大小 of [192, 512]) await 图像(Buffer.from(镜面)).resize(大小
 const 海岸 = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><rect width="512" height="512" fill="#d5e9e9"/><circle cx="369" cy="124" r="47" fill="#dc9665"/><path d="M0 275Q80 225 160 275T320 275T512 275V512H0Z" fill="#347d88"/><path d="M0 340Q80 290 160 340T320 340T512 340" fill="none" stroke="#b7dada" stroke-width="13"/><path d="M0 425Q80 375 160 425T320 425T512 425" fill="none" stroke="#b7dada" stroke-width="13"/><path d="M82 112V273M45 145Q82 90 119 145M45 196Q82 141 119 196" fill="none" stroke="#326654" stroke-width="15"/><path d="m246 372 38 47 60-10-33 47 27 49-58-17-44 37 2-59-49-33 57-15z" fill="#eccb85"/></svg>`;
 await 图像(Buffer.from(海岸)).png().toFile(路径.join(输出, '海岸-512.png'));
 const 散列 = 创建散列('sha256');
-const 头像文件 = 角色目录.map(单位 => `角色头像/cs${单位.编号}_0_0.webp`);
-for (const 文件 of [...文件列表, '图标.js', '图标-LICENSE.txt', '镜面-192.png', '镜面-512.png', '海岸-512.png', ...['attacker', 'healer', 'protector', 'supporter', 'obstructer'].map(名称 => `职业图标/${名称}.png`), ...头像文件, ...补充文件.map(文件 => `角色头像/${文件}`), ...关卡头像文件]) 散列.update(await 文件系统.readFile(路径.join(输出, 文件)));
+const 发布文件 = [...文件列表, '图标.js', '图标-LICENSE.txt', '镜面-192.png', '镜面-512.png', '海岸-512.png', ...['attacker', 'healer', 'protector', 'supporter', 'obstructer'].map(名称 => `职业图标/${名称}.png`), ...头像文件.map(文件 => `角色头像/${文件}`)];
+for (const 文件 of 发布文件) 散列.update(await 文件系统.readFile(路径.join(输出, 文件)));
 const 工作器 = await 文件系统.readFile(路径.join(根目录, '离线.js'), 'utf8');
-await 文件系统.writeFile(路径.join(输出, '离线.js'), 工作器.replace('__缓存指纹__', 散列.digest('hex').slice(0, 16)), 'utf8');
+await 文件系统.writeFile(路径.join(输出, '离线.js'), 工作器.replace('__缓存指纹__', 散列.digest('hex').slice(0, 16)).replace('__发布资源__', () => JSON.stringify(发布文件)), 'utf8');
 console.log(`构建完成：${输出}`);
