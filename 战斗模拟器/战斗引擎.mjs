@@ -1669,10 +1669,13 @@ function 结算延迟原包触发(状态, 队列) {
 
 function 派发原包触发(状态, 来源, 时机, 上下文 = {}) {
     const 时机列 = Array.isArray(时机) ? 时机 : [时机];
+    // GetTriggerDefendSkill@0x23f6f94 在收集防御监听前调用 ChkIsCharCanDoTriggerAction；其中 0x2514484～0x2514494 检查并排除沉默角色。
+    const 防御触发受沉默阻止 = 时机列.includes(枚举.防御) && 加成(来源, 枚举.沉默) > 0;
     // 追加方式先于触发方式执行：UseSkill在DoAttack主体@0x22bf98c后立即经GetSpecialTriggerSkill@0x22bfa00收集追加并以父类别递归UseSkill@0x22bfbe8，普通触发在DoTriggerSkill@0x22bfcb0才执行；按注册顺序混排会让后注册的追加吃到先注册触发刚授予的增益（伊布力斯普攻追加28877误吃被动1触发14827的普攻伤害+30%即此因）。行动末补收集的受击反馈保留注册批次保护，防止兰儿当次普攻新挂的威压追溯该次命中。3.0.0 GetTriggerBeAttackedSkill@0x23f5a38～0x23f5a84在命中时遍历受击者的实时监听列表，同一行动中先登记后自伤的监听可以立即入队。SetTriggerXXXSkill在SelectCharToXXX内、UseSkill执行前把监听和引用计数一并入队；效果305在CalculateCharBonusProperty@0x217b884注册到triggerSkill_Skill_BySkill(0x1a0)，GetTriggerSkillSkillBySkill@0x2190460经GetSkillIdMergeTimes读取引用技能，0x219046c小于1即跳过，且每项恰好入队层数次，不保留一次基础触发。行动中新获得的层数不能追溯本次触发。
     // 特殊追加的收集发生在主体DoAttack之后：UseSkill@0x22c01d0调GetSpecialTriggerSkill，其0x21965c4直接读取角色当时+0x158的监听列表。主体中新注册的追加可以参加同次行动，不能用行动前快照过滤；神田本次必杀主体注册的18479由此产生18480追加。SelectCharToSkill@0x22a5394～0x22a53ac在UseSkill@0x22a5604之前把当时有效的监听生成独立任务入队，DoTriggerSkill@0x22c366c～0x22c3698再执行队列；刷新同来源监听只替换状态列表，不撤销已入队任务。行动前快照已经界定本轮资格，不能再用当前数组的对象身份过滤，否则妖刀58306在剩余1回合时被本轮刷新替换后会误丢40%触发段。
     const 列 = 上下文.追加阶段 === true ? [...(来源.原包触发 || [])] : 上下文.行动前快照 ? [...上下文.行动前快照] : [...(来源.原包触发 || [])];
     for (const 项 of 列.sort((甲, 乙) => Number(甲.方式 !== 枚举.追加) - Number(乙.方式 !== 枚举.追加))) {
+        if (防御触发受沉默阻止 && 项.时机 === 枚举.防御 && 项.方式 !== 枚举.追加) continue;
         if (上下文.追加阶段 === true && 项.方式 !== 枚举.追加 || 上下文.追加阶段 === false && 项.方式 === 枚举.追加) continue;
         if (!上下文.延迟队列 && 项.时机 === 枚举.被攻击 && 项.注册批次 != null && 项.注册批次 === 状态.当前伤害批次 && 项.原施法者 === 状态.当前受击来源) continue;
         if (项.条件授予 || !原包监听有效(项) || !时机列.includes(项.时机) || 项.时机 === 枚举.受到指定状态 && 项.状态ID !== 上下文.状态ID || 项.条件 && !原包条件成立(来源, 项.条件, 状态) || 项.周期 && (状态.回合 === 1 || (状态.回合 - 1) % 项.周期 !== 0)) continue;
