@@ -1,5 +1,7 @@
-const 缓存名称 = '颠倒镜-应用-__缓存指纹__';
 const 目录 = new URL('./', self.location.href);
+const 缓存前缀 = `战斗模拟器-${目录.pathname}-`;
+const 缓存名称 = `${缓存前缀}__缓存指纹__`;
+const 页面 = new URL('./战斗模拟器.html', 目录);
 const 资源 = __发布资源__;
 
 self.addEventListener('install', 事件 => {
@@ -7,7 +9,7 @@ self.addEventListener('install', 事件 => {
 });
 
 self.addEventListener('activate', 事件 => {
-    事件.waitUntil(caches.keys().then(名称列表 => Promise.all(名称列表.filter(名称 => 名称.startsWith('颠倒镜-应用-') && 名称 !== 缓存名称).map(名称 => caches.delete(名称)))).then(() => self.clients.claim()));
+    事件.waitUntil(caches.keys().then(名称列表 => Promise.all(名称列表.filter(名称 => 名称.startsWith(缓存前缀) && 名称 !== 缓存名称).map(名称 => caches.delete(名称)))).then(() => self.clients.claim()));
 });
 
 self.addEventListener('fetch', 事件 => {
@@ -15,7 +17,7 @@ self.addEventListener('fetch', 事件 => {
     const 地址 = new URL(请求.url);
     if (请求.method !== 'GET' || 地址.origin !== 目录.origin || !地址.pathname.startsWith(目录.pathname)) return;
     if (请求.mode === 'navigate') {
-        事件.respondWith(fetch(请求).catch(() => caches.match(new URL('index.html', 目录).href)));
+        if (地址.pathname === 页面.pathname) 事件.respondWith(fetch(请求).catch(() => caches.match(页面.href, { cacheName: 缓存名称 })));
         return;
     }
     事件.respondWith(fetch(请求).catch(async 错误 => {

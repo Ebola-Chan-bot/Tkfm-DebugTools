@@ -1,4 +1,4 @@
-name: 战斗模拟器 Pages
+name: TKFM 工具站 Pages
 
 on:
   workflow_dispatch:
@@ -6,6 +6,10 @@ on:
     branches: [main, master]
     paths:
       - '战斗模拟器/**'
+      - '幸运疾驰/**'
+      - 'index.html'
+      - '工具站.css'
+      - '离线.js'
       - '.github/workflows/战斗模拟器-pages.yml'
 
 permissions:

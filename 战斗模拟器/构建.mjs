@@ -3,13 +3,16 @@ import 路径 from 'node:path';
 import { fileURLToPath as 文件地址转路径 } from 'node:url';
 import { createHash as 创建散列 } from 'node:crypto';
 import 图像 from 'sharp';
+import { 生成半程频数 } from '../幸运疾驰/半程模型.mjs';
 
 const 根目录 = 路径.dirname(文件地址转路径(import.meta.url));
-const 输出 = 路径.join(根目录, 'dist');
+const 站点目录 = 路径.dirname(根目录);
+const 发布目录 = 路径.join(根目录, 'dist');
+const 输出 = 路径.join(发布目录, '战斗模拟器');
 // 构建前清空 dist 整目录重建：防清单移除后旧文件残留（曾致 15MB 原包关卡机制.json 滞留 dist）。
-await 文件系统.rm(输出, { recursive: true, force: true });
+await 文件系统.rm(发布目录, { recursive: true, force: true });
 await 文件系统.mkdir(输出, { recursive: true });
-const 文件列表 = ['index.html', '界面.css', '枚举.mjs', '应用.mjs', '战斗引擎.mjs', '战斗数值.mjs', '角色数据.mjs', '玩家角色池.mjs', '编译技能文本.mjs', '原包数据.mjs', '原包运行时.mjs', '角色显示.mjs', '原包数据/Skill_C.bytes', '原包数据/Character_C.bytes', '原包数据/LimitBreak.bytes', '原包数据/CharacterStr_sc.bytes', '原包数据/PotentialUp.bytes', '原包数据/EnemyAI.bytes', '原包数据/Stage_C.bytes', '原包数据/MonsterGroup.bytes', '原包数据/SkillGroup.bytes', '原包数据/SkillStr_sc.bytes', '原包数据/StageStr_sc.bytes', '原包数据/MultiteamStage_C.bytes', '原包数据/AssignParty_C.bytes', '原包数据/Battle_C.bytes', '关卡数据.mjs', '敌方行动规则.mjs', 'manifest.webmanifest'];
+const 文件列表 = ['战斗模拟器.html', '界面.css', '枚举.mjs', '应用.mjs', '战斗引擎.mjs', '战斗数值.mjs', '角色数据.mjs', '玩家角色池.mjs', '编译技能文本.mjs', '原包数据.mjs', '原包运行时.mjs', '角色显示.mjs', '原包数据/Skill_C.bytes', '原包数据/Character_C.bytes', '原包数据/LimitBreak.bytes', '原包数据/CharacterStr_sc.bytes', '原包数据/PotentialUp.bytes', '原包数据/EnemyAI.bytes', '原包数据/Stage_C.bytes', '原包数据/MonsterGroup.bytes', '原包数据/SkillGroup.bytes', '原包数据/SkillStr_sc.bytes', '原包数据/StageStr_sc.bytes', '原包数据/MultiteamStage_C.bytes', '原包数据/AssignParty_C.bytes', '原包数据/Battle_C.bytes', '关卡数据.mjs', '敌方行动规则.mjs', 'manifest.webmanifest'];
 for (const 文件 of 文件列表) {
     // 子目录条目（如 原包数据/*.bytes）需先建目录再复制。
     const 目标路径 = 路径.join(输出, 文件);
@@ -86,4 +89,17 @@ const 发布文件 = [...文件列表, '图标.js', '图标-LICENSE.txt', '镜�
 for (const 文件 of 发布文件) 散列.update(await 文件系统.readFile(路径.join(输出, 文件)));
 const 工作器 = await 文件系统.readFile(路径.join(根目录, '离线.js'), 'utf8');
 await 文件系统.writeFile(路径.join(输出, '离线.js'), 工作器.replace('__缓存指纹__', 散列.digest('hex').slice(0, 16)).replace('__发布资源__', () => JSON.stringify(发布文件)), 'utf8');
-console.log(`构建完成：${输出}`);
+
+for (const 文件 of ['index.html', '工具站.css', '离线.js']) {
+    await 文件系统.copyFile(路径.join(站点目录, 文件), 路径.join(发布目录, 文件));
+}
+for (const 文件 of ['图标.js', '图标-LICENSE.txt']) {
+    await 文件系统.copyFile(路径.join(输出, 文件), 路径.join(发布目录, 文件));
+}
+const 竞速发布目录 = 路径.join(发布目录, '幸运疾驰');
+await 文件系统.mkdir(竞速发布目录);
+for (const 文件 of ['幸运疾驰计算器.html', '计算器.mjs', '下注计算.mjs', '半程模型.mjs']) {
+    await 文件系统.copyFile(路径.join(站点目录, '幸运疾驰', 文件), 路径.join(竞速发布目录, 文件));
+}
+await 文件系统.writeFile(路径.join(竞速发布目录, '半程频数.mjs'), `export default ${JSON.stringify(生成半程频数())};\n`, 'utf8');
+console.log(`构建完成：${发布目录}`);

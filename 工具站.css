@@ -1,0 +1,89 @@
+:root {
+  color-scheme: light;
+  --背景: #f5f7f4;
+  --纸面: #fff;
+  --正文: #182925;
+  --次文字: #52635e;
+  --边线: #ccd7d1;
+  --强调: #184740;
+  --强调浅色: #e4f0e9;
+  --暖色: #d28554;
+  font: 15px/1.5 "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  color: var(--正文);
+  background: var(--背景);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; }
+h1, h2, h3, p { margin: 0; }
+input, select, button { font: inherit; color: inherit; }
+button { cursor: pointer; }
+svg { width: 18px; height: 18px; flex-shrink: 0; }
+a { color: inherit; }
+:focus-visible { outline: 2px solid #9b4e2c; outline-offset: 3px; }
+.页面宽度 { width: min(100% - 40px, 960px); margin-inline: auto; }
+.工具顶栏 { color: #fff; background: var(--强调); border-bottom: 3px solid var(--暖色); }
+.顶栏内容 { display: flex; align-items: center; gap: 12px; min-height: 72px; padding-block: 12px; }
+.顶栏内容 h1 { font-size: 23px; font-weight: 700; }
+.品牌图标 { display: grid; place-items: center; flex: 0 0 36px; height: 36px; border: 1px solid #b8d5be; border-radius: 6px; color: #dbe9d6; }
+main { padding-block: 26px 36px; }
+.模式选择 { display: inline-flex; gap: 4px; padding: 4px; border: 1px solid var(--边线); border-radius: 8px; background: #e9eeea; }
+.模式选择 button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 36px; padding: 5px 12px; border: 0; border-radius: 5px; background: transparent; font-weight: 600; }
+.模式选择 button[aria-pressed="true"] { color: #fff; background: var(--强调); }
+.模式选择 button[aria-pressed="false"]:hover { background: var(--纸面); }
+.工具分区 { margin-top: 23px; border-top: 1px solid var(--边线); padding-top: 13px; }
+.分区标题 { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px 14px; margin-block-end: 10px; }
+.分区标题 h2 { font-size: 17px; }
+.次文字 { color: var(--次文字); font-size: 13px; }
+.次要操作 { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border: 1px solid var(--边线); border-radius: 5px; background: var(--纸面); font-size: 13px; color: var(--强调); }
+.次要操作:enabled:hover { background: var(--强调浅色); }
+.次要操作:disabled { color: var(--次文字); opacity: .65; cursor: default; }
+.字段网格 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 14px; }
+.字段网格 label, .限额字段 { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 13px; font-weight: 600; }
+.限额字段 output { display: flex; align-items: center; min-height: 40px; padding: 4px 8px; border-inline-start: 2px solid #548477; background: var(--强调浅色); font-size: 14px; font-variant-numeric: tabular-nums; }
+.情报操作 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-block-start: 8px; }
+input[type="number"], select { display: block; width: 100%; min-width: 0; height: 40px; padding: 0 8px; border: 1px solid #a9bcb3; border-radius: 5px; background: var(--纸面); font-size: 16px; font-variant-numeric: tabular-nums; }
+input::placeholder { color: var(--次文字); opacity: 1; }
+.队伍网格 { display: grid; grid-template-columns: minmax(74px, .65fr) repeat(2, minmax(0, 1fr)); align-items: center; gap: 10px 14px; }
+[data-阶段="中局"] .队伍网格 { grid-template-columns: minmax(74px, .65fr) repeat(3, minmax(0, 1fr)); }
+.队伍网格 > * { min-width: 0; }
+.队伍表头 { padding: 5px 9px; color: var(--次文字); font-size: 13px; }
+.队伍行 { padding: 7px 9px; border-top: 1px solid var(--边线); }
+.队伍行:last-child { border-bottom: 1px solid var(--边线); }
+.队名 { display: flex; align-items: center; gap: 7px; font-size: 14px; }
+.队名 > span:first-child { flex: 0 0 4px; height: 19px; background: var(--队色); border-radius: 2px; }
+.窄屏字段名 { display: none; }
+.建议 { display: flex; align-items: center; gap: 12px; min-height: 66px; padding: 11px 14px; border-inline-start: 4px solid #548477; background: var(--强调浅色); }
+.建议 > svg { color: var(--强调); }
+.建议 strong, .建议 span { display: block; overflow-wrap: anywhere; }
+.建议 strong { font-size: 16px; }
+.建议 span { color: var(--次文字); font-size: 13px; }
+.建议 span:empty { display: none; }
+.结果滚动 { margin-top: 12px; overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { border-bottom: 1px solid var(--边线); padding: 7px 9px; text-align: right; white-space: nowrap; }
+thead th { color: var(--次文字); font-size: 13px; font-weight: 600; }
+tr > :first-child { text-align: left; }
+.推荐行 { background: var(--强调浅色); }
+.策略汇总 { background: var(--强调浅色); font-weight: 600; }
+.结果滚动 input.实际下注输入 { width: 84px; height: 34px; margin-inline-start: auto; text-align: end; }
+.入口列表 { list-style: none; padding: 0; margin: 0; border-top: 1px solid var(--边线); }
+.入口列表 a { display: grid; grid-template-columns: 34px 1fr 18px; align-items: center; gap: 12px; min-height: 68px; padding: 10px 12px; border-bottom: 1px solid var(--边线); font-size: 17px; font-weight: 600; text-decoration: none; }
+.入口列表 a:hover { background: var(--强调浅色); }
+.入口列表 a > svg:first-child { color: var(--强调); width: 23px; height: 23px; }
+
+@media (max-width: 660px) {
+  .页面宽度 { width: calc(100% - 24px); }
+  .顶栏内容 { min-height: 60px; }
+  .顶栏内容 h1 { font-size: 20px; }
+  main { padding-top: 17px; }
+  .字段网格 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; }
+  .队伍表头 { display: none; }
+  .队伍网格, [data-阶段="中局"] .队伍网格 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .队伍行 { padding: 9px 0; gap: 7px 10px; }
+  .队名 { grid-column: 1 / -1; }
+  .窄屏字段名 { display: block; font-size: 13px; margin-bottom: 3px; }
+  .结果滚动 { font-size: 13px; }
+  th, td { padding-inline: 6px; }
+}

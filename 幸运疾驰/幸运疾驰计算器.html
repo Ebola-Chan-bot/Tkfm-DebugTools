@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#184740">
+  <title>幸运☆疾驰计算器 · TKFM</title>
+  <link rel="stylesheet" href="../工具站.css">
+  <script defer src="../图标.js"></script>
+  <script type="module" src="./计算器.mjs"></script>
+</head>
+<body data-阶段="赛前">
+  <header class="工具顶栏">
+    <div class="页面宽度 顶栏内容">
+      <span class="品牌图标"><i data-lucide="flag" aria-hidden="true"></i></span>
+      <h1>幸运☆疾驰计算器</h1>
+    </div>
+  </header>
+  <main class="页面宽度">
+    <div class="模式选择" role="group" aria-label="投注阶段">
+      <button type="button" data-切换="赛前" aria-pressed="true"><i data-lucide="flag" aria-hidden="true"></i>赛前下注</button>
+      <button type="button" data-切换="中局" aria-pressed="false"><i data-lucide="timer" aria-hidden="true"></i>中局下注</button>
+    </div>
+    <form id="投注表单" novalidate>
+      <section class="工具分区" aria-labelledby="筹码标题">
+        <div class="分区标题"><h2 id="筹码标题">筹码与限额</h2></div>
+        <div class="字段网格">
+          <label>赛道<select id="赛道"></select></label>
+          <div class="限额字段"><span id="投注规则标签">每队投注范围</span><output id="投注规则" for="赛道" aria-labelledby="投注规则标签"></output></div>
+          <label data-阶段内容="赛前">当前筹码<input id="赛前筹码" type="number" inputmode="numeric" min="0" step="1" placeholder="如 19159" title="填写支付情报费后的游戏余额"></label>
+          <label data-阶段内容="赛前">已购情报次数<input id="已购情报次数" type="number" inputmode="numeric" min="0" max="5" step="1" value="0" aria-describedby="情报费用"></label>
+          <div class="限额字段" data-阶段内容="中局" hidden><span id="中局筹码标签">扣除原注后的筹码</span><output id="中局筹码" aria-labelledby="中局筹码标签">—</output></div>
+        </div>
+        <div class="情报操作" data-阶段内容="赛前">
+          <output id="情报费用" class="次文字" for="赛道 已购情报次数"></output>
+          <button id="打听情报" class="次要操作" type="button" disabled><i data-lucide="search" aria-hidden="true"></i>打听情报</button>
+        </div>
+      </section>
+      <section class="工具分区" aria-labelledby="队伍标题">
+        <div class="分区标题">
+          <h2 id="队伍标题">队伍数据</h2>
+        </div>
+        <div class="队伍表头 队伍网格" aria-hidden="true">
+          <span>队伍</span><span data-阶段内容="赛前">开跑胜率（%）</span><span data-阶段内容="赛前">赛前赔率（倍）</span>
+          <span data-阶段内容="中局" hidden>半程名次</span><span data-阶段内容="中局" hidden>加速演出</span><span data-阶段内容="中局" hidden>追加赔率（倍）</span>
+        </div>
+        <div id="队伍输入" class="队伍输入"></div>
+      </section>
+    </form>
+    <section class="工具分区" aria-labelledby="结果标题">
+      <div class="分区标题">
+        <h2 id="结果标题">本轮建议</h2>
+        <button id="采用推荐金额" class="次要操作" type="button" hidden><i data-lucide="rotate-ccw" aria-hidden="true"></i>恢复推荐金额</button>
+        <span class="次文字" data-阶段内容="中局" hidden>活动 215 · 中局胜率估计</span>
+      </div>
+      <div class="建议" role="status">
+        <i data-lucide="calculator" aria-hidden="true"></i>
+        <div><strong id="建议标题">填写筹码、胜率和赔率</strong><span id="建议详情"></span><span id="情报建议" data-阶段内容="赛前"></span></div>
+      </div>
+      <div id="计算结果" class="结果滚动" tabindex="0" aria-label="四队计算结果" hidden>
+        <table>
+          <thead><tr>
+            <th scope="col">队伍</th>
+            <th scope="col" data-阶段内容="赛前" title="仅受余额约束，允许小数">理论投注</th>
+            <th scope="col" data-阶段内容="赛前" title="每队可跳过，下注时使用赛道限额内的整数金额">限额内投注</th>
+            <th scope="col" data-阶段内容="赛前">实际下注</th>
+            <th scope="col" data-阶段内容="赛前" title="按这支队的实际投注单独计算">单队实际倍数</th>
+            <th scope="col" data-阶段内容="中局" hidden>中局胜率</th>
+            <th scope="col" data-阶段内容="中局" hidden>建议追加</th>
+            <th scope="col" data-阶段内容="中局" hidden>增长倍数</th>
+          </tr></thead>
+          <tbody id="结果行"></tbody>
+          <tfoot id="赛前汇总" class="策略汇总" data-阶段内容="赛前"></tfoot>
+        </table>
+      </div>
+    </section>
+  </main>
+  <template id="队伍模板">
+    <div class="队伍行 队伍网格">
+      <strong class="队名"><span aria-hidden="true"></span><span data-队名></span></strong>
+      <label data-阶段内容="赛前"><span class="窄屏字段名">开跑胜率（%）</span><input data-胜率 type="number" inputmode="decimal" min="0" max="100" step="any"></label>
+      <label data-阶段内容="赛前"><span class="窄屏字段名">赛前赔率（倍）</span><input data-赛前赔率 type="number" inputmode="decimal" min="1" step="any"></label>
+      <label data-阶段内容="中局" hidden><span class="窄屏字段名">半程名次</span><select data-名次><option value="">请选择</option><option value="1">第 1 名</option><option value="2">第 2 名</option><option value="3">第 3 名</option><option value="4">第 4 名</option></select></label>
+      <label data-阶段内容="中局" hidden><span class="窄屏字段名">加速演出</span><select data-加速><option value="">不确定</option><option value="已">已播放</option><option value="未">尚未播放</option></select></label>
+      <label data-阶段内容="中局" hidden><span class="窄屏字段名">追加赔率（倍）</span><input data-追加赔率 type="number" inputmode="decimal" min="1" step="any"></label>
+    </div>
+  </template>
+</body>
+</html>

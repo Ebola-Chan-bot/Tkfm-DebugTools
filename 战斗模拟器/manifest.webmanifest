@@ -4,7 +4,7 @@
   "short_name": "战斗模拟器",
   "description": "颠倒镜与魔狱塔55夏日尾声战斗模拟器",
   "lang": "zh-CN",
-  "start_url": "./",
+  "start_url": "./战斗模拟器.html",
   "scope": "./",
   "display": "standalone",
   "background_color": "#f4f6f5",
