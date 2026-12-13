@@ -4,6 +4,7 @@ import { fileURLToPath as 文件地址转路径 } from 'node:url';
 import { createHash as 创建散列 } from 'node:crypto';
 import 图像 from 'sharp';
 import { 生成半程频数 } from '../幸运疾驰/半程模型.mjs';
+import { 示例战斗清单 } from './示例战斗清单.mjs';
 
 const 根目录 = 路径.dirname(文件地址转路径(import.meta.url));
 const 站点目录 = 路径.dirname(根目录);
@@ -12,12 +13,28 @@ const 输出 = 路径.join(发布目录, '战斗模拟器');
 // 构建前清空 dist 整目录重建：防清单移除后旧文件残留（曾致 15MB 原包关卡机制.json 滞留 dist）。
 await 文件系统.rm(发布目录, { recursive: true, force: true });
 await 文件系统.mkdir(输出, { recursive: true });
-const 文件列表 = ['战斗模拟器.html', '界面.css', '枚举.mjs', '应用.mjs', '战斗引擎.mjs', '战斗数值.mjs', '角色数据.mjs', '玩家角色池.mjs', '编译技能文本.mjs', '原包数据.mjs', '原包运行时.mjs', '角色显示.mjs', '原包数据/Skill_C.bytes', '原包数据/Character_C.bytes', '原包数据/LimitBreak.bytes', '原包数据/CharacterStr_sc.bytes', '原包数据/PotentialUp.bytes', '原包数据/EnemyAI.bytes', '原包数据/Stage_C.bytes', '原包数据/MonsterGroup.bytes', '原包数据/SkillGroup.bytes', '原包数据/SkillStr_sc.bytes', '原包数据/StageStr_sc.bytes', '原包数据/MultiteamStage_C.bytes', '原包数据/AssignParty_C.bytes', '原包数据/Battle_C.bytes', '关卡数据.mjs', '敌方行动规则.mjs', 'manifest.webmanifest'];
+const 文件列表 = ['战斗模拟器.html', '界面.css', '枚举.mjs', '应用.mjs', '战斗引擎.mjs', '战斗数值.mjs', '角色数据.mjs', '玩家角色池.mjs', '编译技能文本.mjs', '原包数据.mjs', '原包运行时.mjs', '角色显示.mjs', '示例战斗清单.mjs', '原包数据/Skill_C.bytes', '原包数据/Character_C.bytes', '原包数据/LimitBreak.bytes', '原包数据/CharacterStr_sc.bytes', '原包数据/PotentialUp.bytes', '原包数据/EnemyAI.bytes', '原包数据/Stage_C.bytes', '原包数据/MonsterGroup.bytes', '原包数据/SkillGroup.bytes', '原包数据/SkillStr_sc.bytes', '原包数据/StageStr_sc.bytes', '原包数据/MultiteamStage_C.bytes', '原包数据/AssignParty_C.bytes', '原包数据/Battle_C.bytes', '关卡数据.mjs', '敌方行动规则.mjs', 'manifest.webmanifest'];
 for (const 文件 of 文件列表) {
     // 子目录条目（如 原包数据/*.bytes）需先建目录再复制。
     const 目标路径 = 路径.join(输出, 文件);
     await 文件系统.mkdir(路径.dirname(目标路径), { recursive: true });
     await 文件系统.copyFile(路径.join(根目录, 文件), 目标路径);
+}
+const 示例文件列表 = [];
+for (const [编号, 地址] of Object.entries(示例战斗清单)) {
+    const 文件 = 地址.replace(/^\.\//, '');
+    if (!文件.startsWith('测试/塔时裂-全角色联池/') || !文件.endsWith('.json')) throw new Error(`示例战斗路径无效：${地址}`);
+    const 记录 = JSON.parse(await 文件系统.readFile(路径.join(根目录, 文件), 'utf8'));
+    if (记录.关卡 !== Number(编号)) throw new Error(`示例战斗关卡不匹配：${文件}，清单${编号}，记录${记录.关卡}`);
+    await 文件系统.mkdir(路径.dirname(路径.join(输出, 文件)), { recursive: true });
+    await 文件系统.copyFile(路径.join(根目录, 文件), 路径.join(输出, 文件));
+    示例文件列表.push(文件);
+}
+const 示例源目录 = 路径.join(根目录, '测试/塔时裂-全角色联池');
+const 源示例文件列表 = (await 文件系统.readdir(示例源目录)).filter(文件 => 文件.endsWith('.json'));
+const 已登记示例文件 = new Set(示例文件列表.map(文件 => 路径.basename(文件)));
+if (示例文件列表.length !== 已登记示例文件.size || 源示例文件列表.length !== 示例文件列表.length || 源示例文件列表.some(文件 => !已登记示例文件.has(文件))) {
+    throw new Error('示例战斗清单必须与塔时裂-全角色联池目录中的 JSON 一一对应');
 }
 await 文件系统.copyFile(路径.join(根目录, 'node_modules/lucide/dist/umd/lucide.min.js'), 路径.join(输出, '图标.js'));
 await 文件系统.copyFile(路径.join(根目录, 'node_modules/lucide/LICENSE'), 路径.join(输出, '图标-LICENSE.txt'));
@@ -85,7 +102,7 @@ for (const 大小 of [192, 512]) await 图像(Buffer.from(镜面)).resize(大小
 const 海岸 = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><rect width="512" height="512" fill="#d5e9e9"/><circle cx="369" cy="124" r="47" fill="#dc9665"/><path d="M0 275Q80 225 160 275T320 275T512 275V512H0Z" fill="#347d88"/><path d="M0 340Q80 290 160 340T320 340T512 340" fill="none" stroke="#b7dada" stroke-width="13"/><path d="M0 425Q80 375 160 425T320 425T512 425" fill="none" stroke="#b7dada" stroke-width="13"/><path d="M82 112V273M45 145Q82 90 119 145M45 196Q82 141 119 196" fill="none" stroke="#326654" stroke-width="15"/><path d="m246 372 38 47 60-10-33 47 27 49-58-17-44 37 2-59-49-33 57-15z" fill="#eccb85"/></svg>`;
 await 图像(Buffer.from(海岸)).png().toFile(路径.join(输出, '海岸-512.png'));
 const 散列 = 创建散列('sha256');
-const 发布文件 = [...文件列表, '图标.js', '图标-LICENSE.txt', '镜面-192.png', '镜面-512.png', '海岸-512.png', ...['attacker', 'healer', 'protector', 'supporter', 'obstructer'].map(名称 => `职业图标/${名称}.png`), ...头像文件.map(文件 => `角色头像/${文件}`)];
+const 发布文件 = [...文件列表, ...示例文件列表, '图标.js', '图标-LICENSE.txt', '镜面-192.png', '镜面-512.png', '海岸-512.png', ...['attacker', 'healer', 'protector', 'supporter', 'obstructer'].map(名称 => `职业图标/${名称}.png`), ...头像文件.map(文件 => `角色头像/${文件}`)];
 for (const 文件 of 发布文件) 散列.update(await 文件系统.readFile(路径.join(输出, 文件)));
 const 工作器 = await 文件系统.readFile(路径.join(根目录, '离线.js'), 'utf8');
 await 文件系统.writeFile(路径.join(输出, '离线.js'), 工作器.replace('__缓存指纹__', 散列.digest('hex').slice(0, 16)).replace('__发布资源__', () => JSON.stringify(发布文件)), 'utf8');

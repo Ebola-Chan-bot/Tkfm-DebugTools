@@ -4,6 +4,7 @@ import { 原包机制, 原包文本 } from './原包运行时.mjs';
 import { 真实角色目录, 获取真实角色, 获取真实技能, 创建角色, 职业列表, 属性列表, 调教加成, 普通等级最低, 普通等级最高, ELV突破档位, ELV技能解锁等级, 获取潜力养成, 计算调教面板, 获取适用ELv技能, 提取角色养成, 校验文件编队 } from './角色数据.mjs';
 import { 更新池角色, 删除池角色, 校验编队引用, 解析角色引用, 生成角色池文件, 解析角色池文件, 合并角色池, 生成引用编队文件, 解析引用编队文件, 新建池角色, 解析Have角色代码, 合并Have角色 } from './玩家角色池.mjs';
 import { 关卡列表, 当前关卡, 创建关卡配置, 敌方编组, 敌方技能目录, 敌方技能名称, 敌方名称, 固定队伍, 是否固定队关卡 } from './关卡数据.mjs';
+import { 示例战斗清单 } from './示例战斗清单.mjs';
 
 const 查 = 选择器 => document.querySelector(选择器);
 const 全查 = 选择器 => [...document.querySelectorAll(选择器)];
@@ -573,6 +574,7 @@ function 渲染关卡() {
     const 重开说明 = 全局手动随机 ? '重开战斗：回到开局动作之前，可重做或重新选择' : '重开战斗：刷新随机并回到初始状态，可重做恢复旧结果';
     查('#重置').title = 重开说明;
     查('#重置').setAttribute('aria-label', 重开说明);
+    查('#载入示例').hidden = !示例战斗清单[关卡.编号];
     // 多敌判定按原包编组人数而非关卡编号硬编码：夏日五敌、SP1双敌（汤+莉央）与固定队试玩共用多敌卡片区域，单首领关卡才隐藏。
     const 敌数 = 敌方编组(关卡.编号).length;
     const 多敌 = 敌数 > 1;
@@ -1708,6 +1710,25 @@ function 角色详情(位置) {
 查('#模型表单').addEventListener('submit', 事件 => 事件.preventDefault());
 查('#导出').addEventListener('click', () => 保存下载(`${当前关卡(配置).名称}-战斗记录.json`, JSON.stringify(战斗记录(), null, 2)));
 查('#导入').addEventListener('click', () => 查('#导入文件').click());
+查('#载入示例').addEventListener('click', 包装(async () => {
+    const 按钮 = 查('#载入示例');
+    按钮.disabled = true;
+    try {
+        const 关卡 = 当前关卡(配置).编号;
+        const 批次 = 配置批次;
+        const 路径 = 示例战斗清单[关卡];
+        if (!路径) throw new Error('当前关卡没有示例战斗');
+        const 响应 = await fetch(路径);
+        if (!响应.ok) throw new Error(`示例战斗读取失败：HTTP ${响应.status}`);
+        const 正文 = await 响应.text();
+        if (批次 !== 配置批次 || 当前关卡(配置).编号 !== 关卡) throw new Error('关卡或编队已变化，已取消载入示例');
+        const 记录 = JSON.parse(正文);
+        if (记录.关卡 !== 关卡) throw new Error('示例战斗关卡与当前关卡不一致');
+        const 已归档 = 导入记录(记录, true);
+        存档(); 渲染战场(); 渲染记录(); 刷新当前视图();
+        通知(已归档 ? '示例战斗已载入，原战斗已存入历史归档' : '示例战斗已载入');
+    } finally { 按钮.disabled = false; }
+}));
 查('#导入文件').addEventListener('change', 包装(async 事件 => {
     const 文件 = 事件.target.files[0];
     if (!文件) return;

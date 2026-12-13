@@ -69,6 +69,9 @@ function 获取源码指纹 {
     if (-not $清单匹配.Success) { return $null }
     $输入表 = @('package.json', 'package-lock.json', '构建.mjs', '离线.js')
     $输入表 += @([regex]::Matches($清单匹配.Groups[1].Value, "'([^']+)'") | ForEach-Object { $_.Groups[1].Value })
+    $示例目录 = Join-Path $PSScriptRoot '测试\塔时裂-全角色联池'
+    if (-not (Test-Path -LiteralPath $示例目录 -PathType Container)) { return $null }
+    $输入表 += @(Get-ChildItem -LiteralPath $示例目录 -File -Filter '*.json' | Sort-Object Name | ForEach-Object { "测试/塔时裂-全角色联池/$($_.Name)" })
     $输入表 += @('attacker', 'healer', 'protector', 'supporter', 'obstructer' | ForEach-Object { "职业图标/$_.png" })
     $补充目录 = Join-Path $PSScriptRoot '角色头像补充'
     if (Test-Path -LiteralPath $补充目录 -PathType Container) {
