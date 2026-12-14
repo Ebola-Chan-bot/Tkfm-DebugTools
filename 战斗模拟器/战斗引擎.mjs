@@ -1080,6 +1080,12 @@ function 选AI目标(状态, 来源, 目标码) {
             候选 = 存活.filter((单位, 位置) => 比例[位置] === 最优比例);
             break;
         }
+        // 3.0.0 目标65在0x2531afc遍历存活我方，0x240dbe0读取当前生命；SetAITarget于0x2531bb8保留更小值、0x2531fe4只在不同值时重建候选，故取当前生命最低者并保留并列。
+        case 65: {
+            const 最低生命 = Math.min(...存活.map(单位 => 单位.生命));
+            候选 = 存活.filter(单位 => 单位.生命 === 最低生命);
+            break;
+        }
         // SetAITarget按最大HP降序后各目标码只取一个下标：81第二高、82第三高、83第四高；人数不足时回退末位。81在人数≥2时走0x25344d8的get_Item(1)，82在人数≥3时走0x253450c的get_Item(2)，83在人数≥4时走0x2534540的get_Item(3)。
         case 81: 候选 = [按生命[Math.min(1, 按生命.length - 1)]].filter(Boolean); break;
         case 82: 候选 = [按生命[Math.min(2, 按生命.length - 1)]].filter(Boolean); break;
