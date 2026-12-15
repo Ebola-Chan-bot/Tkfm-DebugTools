@@ -594,12 +594,12 @@ function 渲染关卡() {
         return;
     }
     const 可选 = 可选敌人(状态);
-    if (!可选.some(单位 => 单位.位置 === 攻击目标)) 攻击目标 = 可选[0]?.位置 ?? 0;
+    if (!可选.includes(状态.敌人[攻击目标])) 攻击目标 = 可选.length ? 状态.敌人.indexOf(可选[0]) : 0;
     查('#当前目标').textContent = 可选.length ? `目标 · ${状态.敌人[攻击目标].名称}` : '全部击破';
-    查('#敌方队伍').innerHTML = 状态.敌人.map(单位 => {
-        const 可选择 = 可选.some(项 => 项.位置 === 单位.位置);
+    查('#敌方队伍').innerHTML = 状态.敌人.map((单位, 索引) => {
+        const 可选择 = 可选.includes(单位);
         const 标签 = [单位.生命 <= 0 ? '击破' : 单位.已行动 ? '已行动' : '待行动', 加成(单位, 枚举.嘲讽) > 0 ? '嘲讽' : '', 单位.防御 || 加成(单位, 枚举.防御) > 0 ? '防御' : '', 加成(单位, 枚举.锁血) > 0 ? '锁血' : ''].filter(Boolean).join(' · ');
-        return `<div class="敌人卡" role="button" tabindex="${可选择 ? '0' : '-1'}" data-enemy="${单位.位置}" aria-pressed="${攻击目标 === 单位.位置}" aria-label="攻击目标 ${转义(单位.名称)}" title="${转义(`生命 ${数字(单位.生命)} / ${数字(单位.生命上限)}；护盾 ${数字(当前护盾(单位))}；攻击 ${数字(当前攻击(单位))}`)}"><span class="敌人卡标题"><strong>${转义(单位.名称)}</strong><span class="敌人卡标题工具"><small>${单位.位置 + 1}</small><button type="button" class="图标按钮" data-enemy-detail="${单位.位置}" title="${转义(单位.名称)}状态详情" aria-label="${转义(单位.名称)}状态详情"><i data-lucide="ellipsis"></i></button></span></span><button type="button" class="敌人卡选择" data-enemy-select="${单位.位置}" ${可选择 ? '' : 'disabled'} aria-label="选择攻击目标 ${转义(单位.名称)}"><span>${数字(单位.生命)} / ${数字(单位.生命上限)}</span><span class="生命轨"><span style="width:${Math.max(0, 单位.生命 / 单位.生命上限 * 100)}%"></span></span><small>护盾 ${数字(当前护盾(单位))}</small><small>ATK ${数字(当前攻击(单位))}</small><small>${标签}</small></button></div>`;
+        return `<div class="敌人卡" role="button" tabindex="${可选择 ? '0' : '-1'}" data-enemy="${索引}" aria-pressed="${攻击目标 === 索引}" aria-label="攻击目标 ${转义(单位.名称)}" title="${转义(`生命 ${数字(单位.生命)} / ${数字(单位.生命上限)}；护盾 ${数字(当前护盾(单位))}；攻击 ${数字(当前攻击(单位))}`)}"><span class="敌人卡标题"><strong>${转义(单位.名称)}</strong><span class="敌人卡标题工具"><small>${单位.位置 + 1}</small><button type="button" class="图标按钮" data-enemy-detail="${索引}" title="${转义(单位.名称)}状态详情" aria-label="${转义(单位.名称)}状态详情"><i data-lucide="ellipsis"></i></button></span></span><button type="button" class="敌人卡选择" data-enemy-select="${索引}" ${可选择 ? '' : 'disabled'} aria-label="选择攻击目标 ${转义(单位.名称)}"><span>${数字(单位.生命)} / ${数字(单位.生命上限)}</span><span class="生命轨"><span style="width:${Math.max(0, 单位.生命 / 单位.生命上限 * 100)}%"></span></span><small>护盾 ${数字(当前护盾(单位))}</small><small>ATK ${数字(当前攻击(单位))}</small><small>${标签}</small></button></div>`;
     }).join('');
 }
 
@@ -650,6 +650,7 @@ function 蓄力状态文字(单位) {
 function 渲染战场() {
     渲染关卡();
     渲染本场养成();
+    查('#复刻编队').hidden = !状态 || 是否固定队关卡(配置.关卡);
     if (!状态) return 渲染未开战();
     const 总生命 = 状态.敌人.reduce((合计, 单位) => 合计 + 单位.生命, 0);
     const 总上限 = 状态.敌人.reduce((合计, 单位) => 合计 + 单位.生命上限, 0);
@@ -1710,6 +1711,17 @@ function 角色详情(位置) {
 查('#模型表单').addEventListener('submit', 事件 => 事件.preventDefault());
 查('#导出').addEventListener('click', () => 保存下载(`${当前关卡(配置).名称}-战斗记录.json`, JSON.stringify(战斗记录(), null, 2)));
 查('#导入').addEventListener('click', () => 查('#导入文件').click());
+查('#复刻编队').addEventListener('click', 包装(() => {
+    if (!状态 || 是否固定队关卡(配置.关卡)) throw new Error('当前战场不能复刻到玩家编队');
+    const 池编号 = new Set(玩家角色池.map(单位 => 单位.编号));
+    const 当前角色 = 状态.队伍.map(单位 => 单位.编号);
+    const 可复刻 = 当前角色.filter(编号 => 池编号.has(编号));
+    const 跳过 = 当前角色.length - 可复刻.length;
+    if (!可复刻.length) throw new Error('角色池中没有当前战场角色，编队保持不变');
+    保存玩家数据(玩家角色池, 可复刻);
+    切换视图('编队');
+    通知(`已复刻${可复刻.length}位角色到编队页${跳过 ? `，跳过${跳过}位角色（角色池中不存在）` : ''}`);
+}));
 查('#载入示例').addEventListener('click', 包装(async () => {
     const 按钮 = 查('#载入示例');
     按钮.disabled = true;

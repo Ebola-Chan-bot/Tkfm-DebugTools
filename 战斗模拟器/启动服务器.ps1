@@ -11,9 +11,10 @@ $ErrorActionPreference = 'Stop'
 $服务根 = Split-Path -Parent $PSScriptRoot
 $服务器脚本 = Join-Path $服务根 '静态服务器.js'
 $发布目录 = Join-Path $PSScriptRoot 'dist'
+$模拟器目录 = Join-Path $发布目录 '战斗模拟器'
 $实际端口 = $端口
 if ($端口 -eq 0) { $实际端口 = 5511 }
-$地址 = "http://127.0.0.1:$实际端口/"
+$地址 = "http://127.0.0.1:$实际端口/战斗模拟器/战斗模拟器.html"
 
 function 获取监听进程 {
     $连接 = @(Get-NetTCPConnection -State Listen -LocalPort $实际端口 -ErrorAction SilentlyContinue)
@@ -93,8 +94,8 @@ function 保障构建产物 {
     # "已在运行的服务器"同样执行；指纹一致且关键产物齐全时跳过重建，代码没改就不付构建成本。
     $script:本次已重建 = $false
     $指纹文件 = Join-Path $发布目录 '构建指纹.txt'
-    $关键产物 = @('index.html', '应用.mjs', '战斗引擎.mjs', '图标.js', '离线.js')
-    $产物齐全 = -not @($关键产物 | Where-Object { -not (Test-Path -LiteralPath (Join-Path $发布目录 $_) -PathType Leaf) }).Count
+    $关键产物 = @('战斗模拟器.html', '应用.mjs', '战斗引擎.mjs', '图标.js', '离线.js')
+    $产物齐全 = -not @($关键产物 | Where-Object { -not (Test-Path -LiteralPath (Join-Path $模拟器目录 $_) -PathType Leaf) }).Count
     $当前指纹 = 获取源码指纹
     if ($产物齐全 -and $当前指纹 -and (Test-Path -LiteralPath $指纹文件 -PathType Leaf) -and
         ((Get-Content -LiteralPath $指纹文件 -Raw).Trim() -eq $当前指纹)) {
@@ -111,7 +112,7 @@ function 保障构建产物 {
     else { Write-Host '缺少 dist 构建产物，正在自动安装依赖并构建…' }
     运行节点命令 $script:节点程序 @($npm入口, 'ci', '--no-audit', '--no-fund', '--prefix', $PSScriptRoot)
     运行节点命令 $script:节点程序 @($npm入口, 'run', 'build', '--prefix', $PSScriptRoot)
-    if (-not (Test-Path -LiteralPath (Join-Path $发布目录 'index.html') -PathType Leaf)) { throw '构建已完成但 dist/index.html 仍不存在。' }
+    if (-not (Test-Path -LiteralPath (Join-Path $模拟器目录 '战斗模拟器.html') -PathType Leaf)) { throw '构建已完成但 dist/战斗模拟器/战斗模拟器.html 仍不存在。' }
     # 落盘的是构建开始前的指纹：若构建期间源码恰好又被改动，下次启动指纹不一致会再次重建，宁可多建不误判为新。
     if ($当前指纹) { Set-Content -LiteralPath $指纹文件 -Value $当前指纹 -NoNewline -Encoding Ascii }
     $script:本次已重建 = $true
