@@ -191,3 +191,10 @@ body.归档展开 main{padding-bottom:58dvh}
 .乘区项>small{grid-column:1/-1;font-size:10px;color:var(--次墨)}
 .乘区提示{margin:6px 0;color:var(--次墨);font-size:11px;line-height:1.65}
 @media(max-width:650px){.乘区网格{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}.乘区项{grid-template-columns:minmax(0,1fr);gap:2px}.乘区项>strong{white-space:normal;overflow-wrap:anywhere}#详情弹窗{padding:16px}}
+
+.行动记录标题{flex-wrap:wrap;justify-content:flex-start;gap:8px 14px}
+.行动记录标题 .行动记录翻页{display:flex;align-items:center;gap:8px;margin-left:auto}
+.行动记录标题 .行动记录翻页 span{min-width:150px;text-align:center;color:var(--次墨);font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.行动记录标题 .内联标签{display:flex;align-items:center;gap:7px;margin-left:8px}
+.行动记录标题 .内联标签 select{min-width:105px;padding:6px 8px;border:1px solid var(--线);border-radius:4px;background:var(--纸)}
+@media(max-width:650px){.行动记录标题{display:grid;grid-template-columns:auto minmax(0,1fr);min-height:0;padding:14px 0}.行动记录标题 .行动记录翻页{gap:5px;justify-self:end;margin-left:0}.行动记录标题 .行动记录翻页 span{min-width:0;font-size:10px}.行动记录标题 .次按钮{padding:6px 7px}.行动记录标题 .内联标签{grid-column:1/-1;justify-self:end;margin:0}}
