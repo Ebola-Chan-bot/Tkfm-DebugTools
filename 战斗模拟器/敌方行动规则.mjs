@@ -65,17 +65,20 @@ export function 求值敌方条件(条件, 上下文) {
         case 0: case 1: case 2: case 3: return true;
         // 条件11/12/13都计算UltimateCD-nowCD≤参数一；12检查本回合行位，13在0x2404c58进入0x2405150检查整场行位。
         case 11: case 12: case 13: return (单位.nowCD ?? 0) + 参数一 >= 读取有效必杀冷却(单位);
-        case 16: return 读取有效必杀冷却(单位) - (单位.nowCD ?? 0) >= 参数一;
-        case 23: case 80: {
+        // 3.0.0 AI.checkCondition 的条件15在 0x2404d28～0x2404d30 比较 UltimateCD-nowCD ≥ 参数一，满足时跳到 0x2405128 检查本回合行位。
+        case 15: case 16: return 读取有效必杀冷却(单位) - (单位.nowCD ?? 0) >= 参数一;
+        case 23: case 80: case 81: {
             // 条件23传含等号1；3.0条件80在0x24057dc～0x240583c传比较方向-1、含等号0，落到ChkCharHpPercent@0x2512c7c的严格小于分支。
             // ChkAICharHpPercent@0x2512cdc～0x2512d20在站位参数为0时取当前行动者，否则取指定敌方站位。ChkCharHpPercent将比值舍入到四位小数（中点取偶），命中锁血整数时采用对应技能的比例。
-            const 目标 = 编号 === 80 && 参数二 > 0 ? 状态.敌人[参数二 - 1] : 单位;
+            // 3.0.0 条件81在0x24057fc～0x2405840传方向1、含等号0，0x2512c84以gt判定严格大于，命中后进入0x2405fe0检查触发模式。
+            const 目标 = 编号 !== 23 && 参数二 > 0 ? 状态.敌人[参数二 - 1] : 单位;
             if (!目标) return false;
             const 锁血 = 目标.锁血阈值?.find(项 => Math.floor(目标.生命上限 * 项.比例) === 目标.生命);
             const 比例刻度 = 目标.生命 / 目标.生命上限 * 10000;
             const 整数部分 = Math.floor(比例刻度);
             const 舍入结果 = 比例刻度 - 整数部分 === 0.5 && 整数部分 % 2 === 0 ? 整数部分 : Math.floor(比例刻度 + 0.5);
             const 比例 = 锁血?.比例 ?? 舍入结果 / 10000;
+            if (编号 === 81) return 比例 > 参数一 / 100;
             return 编号 === 80 ? 比例 < 参数一 / 100 : 比例 <= 参数一 / 100;
         }
         // ChkAICharHpPercent在83/84固定以区间外模式调用ChkCharHpPercent：83的cset ls为HP≤参数一，84的cset mi为HP<参数一；SelectEnemyToClearSPAction消费HP阈值，由匹配层的整场行位门保证执行后不重复。
@@ -104,8 +107,8 @@ export function 求值敌方条件(条件, 上下文) {
         case 42: case 43: return ((单位.AI状态?.已用位 || 0) >>> 参数一 & 1) === 1;
         case 45: return ((单位.AI状态?.本回合已用位 || 0) >>> 参数一 & 1) === 1;
         // 汇编锚：checkCondition 跳转表 entry85（条件86）→case块0x2199398 构造描述符入共享尾段0x2199524 调 BattleSys.CheckEnemyAIAction@0x22c73dc（建临时角色转 AI.CheckEnemyAIAction@0x219aa28），取 AI+0x40 共享字典[参数一] 经 GetValueBitCount0_n 判 bit[参数二]==1；字典键=AI编号（u16@AI+0x14，get_HasUseSkill@0x2196ed8 以自身AI编号读同字典证实跨AI共享），flag=0 纯查询不消费（87-90为flag=1消费变体）。SP1莉央槽2(37885清除自伤被动)在汤AI43226执行槽3精力爆走(血线<50%)后触发，即"参数一指定AI的已用技能位[参数二]已置"，与75同掩码载体但查的是别的敌人。
-        // 3.0.0 条件90在0x2405c44以w3=0查询跨AI整场位，0x2407220因此跳过清位，随后0x2405e00检查当前行的触发模式。
-        case 86: case 90: {
+        // 3.0.0 条件89、90分别从0x2405ba0、0x2405bf0进入0x2405c3c，以w3=0查询跨AI整场位，0x2407220因此跳过清位，随后0x2405e00检查当前行的触发模式。
+        case 86: case 89: case 90: {
             return 状态.敌人.some(项 => {
                 const 运行 = 项.AI状态;
                 const 当前组 = 运行?.阶段编号 || 项.AI编号 || 项.编号;
@@ -141,14 +144,16 @@ export function 求值敌方条件(条件, 上下文) {
             return 编号 === 77 ? 比例 <= 阈值 : 比例 >= 阈值;
         }
         case 78: return 参数一 >= 0 && 参数一 <= 31 && ((单位.AI状态?.已用位 ?? 0) >>> 参数一 & 1) === 0;
+        // 3.0.0 条件79在0x24057b8调用get_TurnUseSkill，0x24057bc将参数一作为位号传到0x240515c，检查该位未置。
+        case 79: return 参数一 >= 0 && 参数一 <= 31 && ((单位.AI状态?.本回合已用位 ?? 0) >>> 参数一 & 1) === 0;
         default: throw new Error(`尚未实现 AI 条件 ${编号}（${参数一}，${参数二}）`);
     }
 }
 
-const 回合位门条件 = new Set([2, 12, 34, 36, 42, 45]);
+const 回合位门条件 = new Set([2, 12, 15, 34, 36, 42, 45]);
 const 整场位门条件 = new Set([3, 13, 16, 23, 32, 43]);
 // 3.0.0 checkCondition 的分支调用 chkIsCanUseSkill@0x2404990 时，模式0直接通过，模式1查本回合位，模式2查整场位，其余模式返回假。
-const 触发模式行位门条件 = new Set([38, 54, 56, 57, 60, 61, 62, 74, 76, 77, 80, 83, 84, 86, 90, 98, 99, 100, 101]);
+const 触发模式行位门条件 = new Set([38, 54, 56, 57, 60, 61, 62, 74, 76, 77, 80, 81, 83, 84, 86, 89, 90, 98, 99, 100, 101]);
 
 export function 匹配敌方规则(规则, 上下文) {
     const 条件 = 规则.条件.filter(项 => 项.编号 !== 0);

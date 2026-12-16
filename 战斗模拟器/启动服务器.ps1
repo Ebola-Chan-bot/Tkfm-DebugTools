@@ -14,13 +14,25 @@ $发布目录 = Join-Path $PSScriptRoot 'dist'
 $模拟器目录 = Join-Path $发布目录 '战斗模拟器'
 $实际端口 = $端口
 if ($端口 -eq 0) { $实际端口 = 5511 }
-$地址 = "http://127.0.0.1:$实际端口/战斗模拟器/战斗模拟器.html"
+$地址 = "http://localhost:$实际端口/战斗模拟器/战斗模拟器.html"
 
 function 获取监听进程 {
     $连接 = @(Get-NetTCPConnection -State Listen -LocalPort $实际端口 -ErrorAction SilentlyContinue)
     foreach ($编号 in @($连接 | Select-Object -ExpandProperty OwningProcess -Unique)) {
         Get-CimInstance Win32_Process -Filter "ProcessId=$编号"
     }
+}
+
+function 是本项目服务器([object]$进程) {
+    if (-not $进程 -or $进程.Name -ine 'node.exe') { return $false }
+    $命令行 = [string]$进程.CommandLine
+    $服务器脚本正则 = '(?i)(?:^|["\s]){0}(?:["\s]|$)' -f [regex]::Escape($服务器脚本)
+    $发布目录正则 = '(?i)(?:^|["\s]){0}(?:["\s]|$)' -f [regex]::Escape($发布目录)
+    return $命令行 -match $服务器脚本正则 -and $命令行 -match $发布目录正则
+}
+
+function 是编辑器辅助进程([object]$进程) {
+    return $进程.Name -like 'Code*' -and [string]$进程.CommandLine -match '--utility-sub-type=node\.mojom\.NodeService'
 }
 
 function 获取现有超时([string]$命令行) {
@@ -30,8 +42,10 @@ function 获取现有超时([string]$命令行) {
 }
 
 function 停止服务进程([uint32]$进程编号) {
-    Stop-Process -Id $进程编号 -ErrorAction Stop
-    Wait-Process -Id $进程编号 -Timeout 5 -ErrorAction Stop
+    $现存进程 = Get-Process -Id $进程编号 -ErrorAction SilentlyContinue
+    if (-not $现存进程) { return }
+    Stop-Process -InputObject $现存进程 -ErrorAction SilentlyContinue
+    Wait-Process -Id $进程编号 -Timeout 5 -ErrorAction SilentlyContinue
 }
 
 function 获取节点程序 {
@@ -147,11 +161,11 @@ try {
         Write-Host '另一个启动器正在处理此端口，请勿重复启动。'
         exit 0
     }
-    $进程 = @(获取监听进程)
+    $进程 = @(获取监听进程 | Where-Object { -not (是编辑器辅助进程 $_) })
     $需新启动 = -not $进程.Count
     if ($进程.Count) {
         $参数模式 = '(?:"{0}"|{0})\s+(?:"{1}"|{1})\s+{2}(?:\s|$)' -f [regex]::Escape($服务器脚本), [regex]::Escape($发布目录), $实际端口
-        if ($进程.Count -ne 1 -or $进程[0].Name -ine 'node.exe' -or $进程[0].CommandLine -notmatch $参数模式) {
+        if ($进程.Count -ne 1 -or -not (是本项目服务器 $进程[0])) {
             throw "端口 $实际端口 已被其他进程占用，未停止或替换该进程。可使用 -端口 指定其他端口。"
         }
         $进程编号 = [uint32]$进程[0].ProcessId
@@ -160,7 +174,7 @@ try {
             Write-Host "已关闭端口 $实际端口 上的模拟器服务器，PID：$进程编号。"
             return
         }
-        if ((获取现有超时 $进程[0].CommandLine) -ne $无请求超时分钟) {
+        if ($进程[0].CommandLine -notmatch $参数模式 -or (获取现有超时 $进程[0].CommandLine) -ne $无请求超时分钟) {
             Write-Host "无请求超时设置已变化，正在重启服务器，PID：$进程编号。"
             停止服务进程 $进程编号
             $需新启动 = $true
@@ -174,6 +188,18 @@ try {
     # 构建校验与"是否新启动"解耦：服务器已在运行时也检查源码指纹，代码变了就重建 dist；
     # 静态服务器按请求读盘，重建后无需重启进程，刷新浏览器即生效
     保障构建产物
+    $服务已确认 = $false
+    if (-not $需新启动) {
+        try {
+            确认服务就绪 $进程编号
+            $服务已确认 = $true
+        }
+        catch {
+            Write-Host "检测到项目服务已失效，正在替换服务器，PID：$进程编号。"
+            停止服务进程 $进程编号
+            $需新启动 = $true
+        }
+    }
     if ($需新启动) {
         if (-not $script:节点程序) { $script:节点程序 = 获取节点程序 }
         $启动属性 = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 }
@@ -188,7 +214,7 @@ try {
         $进程编号 = [uint32]$结果.ProcessId
         Write-Host "已启动独立后台进程，PID：$进程编号。"
     }
-    确认服务就绪 $进程编号
+    if (-not $服务已确认) { 确认服务就绪 $进程编号 }
     if ($script:本次已重建 -and -not $需新启动) { Write-Host '检测到代码变化，发布目录已重建；刷新浏览器页面即可加载新版本。' }
     Write-Host "访问地址：$地址"
     Write-Host '可以关闭此窗口和VS Code，后台服务仍会运行；本脚本不设置开机自启。'
