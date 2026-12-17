@@ -1,11 +1,16 @@
 
-// 原包关卡表：Stage_C.bytes（60B/记录，4B头+3601条）。u16@0=关卡编号、u16@17=编组编号、u8@19=等级、u8@20=星等（偏移与 生成角色目录.mjs 构建期用法同源；三关卡 15249/60155/60161 与旧 关卡配置 常量逐字段对照一致）。
+// 原包关卡表：Stage_C.bytes（4B 记录数，每条 60B）。u16@0=关卡编号、u16@17=编组编号、u8@19=敌方等级、u8@20=敌方星等，偏移与 生成角色目录.mjs 构建期用法同源。
+// 3.0.0 GData.LoadStageData@0x800282967c读取Stage_C的lv字段@12与check字段@57；TStageData.get_isLimitLv@0x8002b6da9c读取对象+0x40并由ValueUtil.GetBit0_7@0x800289ace4检查bit0，GStageMgr.GetStageBattleType@0x8002b625f8据此返回战斗类型4，BattleSys.StartBattle@0x800253dd44调用该类型入口。当前3.0.0 Stage_C中56601～56604的(lv,check)分别为(30,1)、(35,1)、(40,1)、(60,1)；活动关卡对应getter TEventStageData.get_isLimitLv@0x8002b6f7d4读取对象+0x78。
 let 关卡表缓存 = null;
 function 取关卡表() { return 关卡表缓存 ??= (() => {
     const 表 = new Map();
     for (let o = 4; o + 60 <= 关卡字节.length; o += 60) {
         const 编号 = 关卡字节[o] | (关卡字节[o + 1] << 8);
-        表.set(编号, { 编号, 编组编号: 关卡字节[o + 17] | (关卡字节[o + 18] << 8), 等级: 关卡字节[o + 19], 星等: 关卡字节[o + 20], 固定队编号: 关卡字节[o + 58] | (关卡字节[o + 59] << 8) });
+        表.set(编号, {
+            编号, 编组编号: 关卡字节[o + 17] | (关卡字节[o + 18] << 8), 等级: 关卡字节[o + 19], 星等: 关卡字节[o + 20],
+            我方等级上限: (关卡字节[o + 57] & 1) ? 关卡字节[o + 12] : null,
+            固定队编号: 关卡字节[o + 58] | (关卡字节[o + 59] << 8),
+        });
     }
     return 表;
 })(); }
@@ -28,7 +33,7 @@ function 取编组表() { return 编组表缓存 ??= (() => {
     return 表;
 })(); }
 export const 原包编组表 = new Proxy({}, { get: (目标, 键) => { const 表 = 取编组表(); const 值 = 表[键]; return typeof 值 === 'function' ? 值.bind(表) : 值; }, has: (目标, 键) => 键 in 取编组表(), ownKeys: () => Reflect.ownKeys(取编组表()), getOwnPropertyDescriptor: () => ({ configurable: true, enumerable: true }) });
-// 原包战斗编组表：Battle_C.bytes 含索引区与TBattleData条目区，不能把前部24B目录项当战斗记录。TBattleData 官方字段={battleId,pointMonster,monsterGroup}（元数据）；LoadBattleData(idx1337,VA=0x25baad0) 每条先读 pointMonster 数，读 battleId 与 pointMonster[5]，再读 monsterGroup 数及编组引用列表。单点怪单波的完整条目为28B：[u32点怪数][u16×5点怪数组元数据/容量][u16 battleId][u16×5 pointMonster][u32组数][u16×组数 monsterGroup]；首条点怪数组元数据为 10B，后续条目从 battleId 起读位置可见。条目区扫描按上述字段作合法性校验（点怪1..5、角色0或10000..65000、组数1..5），共识别858条，51043@49766→pointMonster=[49514]、monsterGroup=[16]，与 MonsterGroup16={49514,AI16} 完全闭环。
+// 原包战斗编组表：Battle_C.bytes 含索引区与TBattleData条目区，不能把前部24B目录项当战斗记录。TBattleData 官方字段={battleId,pointMonster,monsterGroup}（3.0.0元数据）；GData.LoadBattleData@0x8002829ea0每条先读pointMonster数，读battleId与pointMonster[5]，再读monsterGroup数及编组引用列表。单点怪单波的完整条目为28B：[u32点怪数][u16×5点怪数组元数据/容量][u16 battleId][u16×5 pointMonster][u32组数][u16×组数 monsterGroup]；首条点怪数组元数据为10B，后续条目从battleId起读位置可见。条目区扫描按上述字段作合法性校验（点怪1..5、角色0或10000..65000、组数1..5），共识别858条，51043@49766→pointMonster=[49514]、monsterGroup=[16]，与MonsterGroup16={49514,AI16}完全闭环。
 let 战斗表缓存 = null;
 function 取战斗表() { return 战斗表缓存 ??= (() => {
     const 表 = new Map();
@@ -49,7 +54,7 @@ function 取战斗表() { return 战斗表缓存 ??= (() => {
 })(); }
 export const 原包战斗表 = new Proxy({}, { get: (目标, 键) => { const 表 = 取战斗表(); const 值 = 表[键]; return typeof 值 === 'function' ? 值.bind(表) : 值; }, has: (目标, 键) => 键 in 取战斗表(), ownKeys: () => Reflect.ownKeys(取战斗表()), getOwnPropertyDescriptor: () => ({ configurable: true, enumerable: true }) });
 
-// 原包固定队表：AssignParty_C.bytes=TStageTeamData，[u32条数97][24B行]；u16@0=teamID、u16×5@2=队伍角色编号、u8@12=普通等级/@13=星级/@14=羁绊/@15=潜力等级/@16=调教/@17=exceed/@18=ELV突破等级、u8×5@19=order。ToPlayerChar(idx2809,VA=0x28f190c)按team数组顺序构造TPlayerChar，未读取order；每个ELV突破档循环0..limitBreak并添加该档解锁技能，故固定队ELV列表按角色职业/属性各类在对应解锁档生成，0号空变体不加入。
+// 原包固定队表：AssignParty_C.bytes=TStageTeamData，[u32条数97][24B行]；u16@0=teamID、u16×5@2=队伍角色编号、u8@12=普通等级/@13=星级/@14=羁绊/@15=潜力等级/@16=调教/@17=exceed/@18=ELV突破等级、u8×5@19=order。3.0.0 TStageTeamData.ToPlayerChar(idx2858,VA=0x8002b6df40)按team数组顺序构造TPlayerChar；每个ELV突破档循环0..limitBreak并添加该档解锁技能，0号空变体不加入。
 let 固定队表缓存 = null;
 function 取固定队表() { return 固定队表缓存 ??= (() => {
     const 表 = new Map();

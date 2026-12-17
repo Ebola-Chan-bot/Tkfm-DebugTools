@@ -1,4 +1,4 @@
-// 敌方行动规则.mjs —— 敌方 AI 行动规则（EnemyAI.bytes 原包直读，TAI/TActDetermine 表）。表结构（metadata TYPE 399/400 与 GData.LoadAIData 反汇编定案）：[u32 组数][组×(3B 组头 + 20×35B 行槽)]，4+1225×703=861179B 精确闭合；组头=[u16 AI编号][u8 行动间隔（metadata 字段名 actTimes，实测语义=行动间隔回合数）]；行槽不足补 0（真行=到首个全 0 行）。行=TActDetermine 14 字段 35B：actPattern u16@0=动作码、patternPara u32@2=技能编号、patternPara2 u16@6=附加编号、patternPara3 u16@8=行为标志（1=执行后终止本组后续行）、patternPara4 u16@10=触发模式、actCondition u8@12+conditionPara i32@14+conditionPara2 i32@18=条件一、bonus_ActCondition u8@22+bonus_ConditionPara i32@24+bonus_ConditionPara2 i32@28=条件二、bonus_Judgment u8@32=条件连接、target u8@33=目标码（AI 层选目标策略：56-60 锁定我方位次、81/82/83=生命上限排名前二/第三/第四五名，其余不覆盖）、priority i8@34=选敌码（优先级）。旧内联常量（43248/42281-42286/52541-52545 共 12 组+命定标记生成循环）已删：逐字段对照一致，三处旧转录错位按字节归位——①42286 行0/1 与 52541-545 行0-4/11 的"附加编号"旧值 100041+ 实为 patternPara2|patternPara3<<16 拼接口径（真值 34505+，行为标志 1）；②52541-545 的 56+位置旧放"目标码"列实为 target 位（选AI目标 消费位，归位后行为不变）；③42281 行16-19 的 82/81/83 旧放"选敌码"列，字节真身在 target 位=选目标策略，归位后"最大生命第三高者"等选敌生效（选AI目标 81/82/83=按生命上限前二/第三/第四五名，与技能说明吻合）。
+// EnemyAI.bytes按TAI/TActDetermine字段读取：[u32组数][组×(3B组头+20×35B行槽)]。组头为u16 AI编号、u8 actTimes每回合最大行动次数；行槽为actPattern u16@0、patternPara u32@2、patternPara2 u16@6、patternPara3 u16@8、patternPara4 u16@10、actCondition u8@12、conditionPara i32@14、conditionPara2 i32@18、bonus_ActCondition u8@22、bonus_ConditionPara i32@24、bonus_ConditionPara2 i32@28、bonus_Judgment u8@32、target u8@33、priority u8@34。3.0.0 AI.SetAIIndex@0x2403b78装载规则及行动次数，SetQualityAndCheckSkill@0x2404710读取无符号优先级；BattleSys.SetAITarget@0x252b59c的56～60取我方站位1～5，81/82/83各取最大生命排名第二/第三/第四的单个候选。
 import { 读取原包文件, 原包机制 } from './原包运行时.mjs';
 import { 枚举, 枚举名, 易伤键, 来源易伤键, 登记语义名, 语义名, 模型版本, 水光易伤 } from './枚举.mjs';
 
@@ -7,7 +7,7 @@ const AI字节 = await 读取原包文件('EnemyAI.bytes');
 const 读u16 = 偏 => AI字节[偏] | (AI字节[偏 + 1] << 8);
 const 读u32 = 偏 => (AI字节[偏] | (AI字节[偏 + 1] << 8) | (AI字节[偏 + 2] << 16) | (AI字节[偏 + 3] << 24)) >>> 0;
 const 读i32 = 偏 => (AI字节[偏] | (AI字节[偏 + 1] << 8) | (AI字节[偏 + 2] << 16) | (AI字节[偏 + 3] << 24)) | 0;
-// SetQualityAndCheckSkill@0x2198038用ldrb读取priority并与0xff比较，0xff是独占候选，不得按有符号i8解释成−1；其余正权重保持原值。
+// 3.0.0 SetQualityAndCheckSkill@0x2404750以ldrb读取priority并与0xff比较；0xff是独占候选，其余正权重保持原值。
 const 组数 = 读u32(0);
 
 const 原始规则 = {};
@@ -35,7 +35,7 @@ if (原始规则[52541][1].目标码 !== 56 || 原始规则[42281][16].目标码
 if (原始规则[43035][3].选敌码 !== 255) throw new Error('EnemyAI独占优先级字节校验失败');
 
 export const 敌方规则 = 原始规则;
-// SetAIIndex@0x2196e44 将组头 actTimes 写入 AtkMaxCount；它是每名敌人每回合的最大行动次数，不是必杀 nowCD。
+// 3.0.0 AI.SetAIIndex@0x2403b78将actTimes装入AtkMaxCount字段，get_AtkMaxCount@0x24035d4读取该字段；必杀累计nowCD由BattleSys.NextTurn@0x253cc68单独推进。
 export const 敌方行动次数 = { ...行动间隔表 };
 
 // 下列基础冷却仅保留给既有 CD 条件模型；它虽然读取同一表值，但不改变 actTimes 已由汇编证实的行动次数语义。42286 的校准覆盖也只属于旧 CD 模型，不能拿去覆盖真实行动次数。
@@ -43,9 +43,9 @@ const 行动间隔校准 = { 42286: 5 };
 export const 敌方基础冷却 = Object.fromEntries(Object.entries(行动间隔表).map(([编号, 间隔]) => [编号, 行动间隔校准[编号] ?? 间隔]));
 
 function 读取有效必杀冷却(单位) {
-    // TCharBattleData.get_UltimateCD@0x2406044～0x24060a4实时读取基础必杀CD与bonusStateList修正之和并钳制到≥0；条件检查不能缓存修正值，因为技能可在战斗中清除CD被动。
+    // 3.0.0 TCharBattleData.get_UltimateCD@0x2406044实时读取基础必杀CD与状态修正，0x2406098/0x240609c以cmp及csinc将非正结果改为1；条件检查不能缓存修正值，因为技能可在战斗中清除CD被动。
     const 修正 = (单位.原包冷却状态 || []).reduce((合计, 项) => 合计 + (项.剩余 !== 0 ? 项.数值 : 0), 0);
-    return Math.max(0, (单位.技能冷却 ?? 4) + 修正);
+    return Math.max(1, (单位.技能冷却 ?? 4) + 修正);
 }
 
 export const 条件解释 = {
@@ -84,13 +84,13 @@ export function 求值敌方条件(条件, 上下文) {
         // ChkAICharHpPercent在83/84固定以区间外模式调用ChkCharHpPercent：83的cset ls为HP≤参数一，84的cset mi为HP<参数一；SelectEnemyToClearSPAction消费HP阈值，由匹配层的整场行位门保证执行后不重复。
         case 83: return 单位.生命 * 100 <= 单位.生命上限 * 参数一;
         case 84: return 单位.生命 * 100 < 单位.生命上限 * 参数一;
-        // 条件31/32均比较RoundCount==参数一；条件32成功后额外跳0x2198a38检查HasUseSkill当前行，由匹配层的整场位门承载。
+        // 3.0.0 AI.checkCondition@0x2404ed4/0x2404f04比较RoundCount==参数一；条件32满足后跳0x2405150检查当前槽位的整场已用位。
         case 31: case 32: return 状态.回合 === 参数一;
-        // 条件33在0x21987f8计算RoundCount%参数一，余0直接返回真，不经过条件34的本回合行位门；参数二不参与计算。
+        // 3.0.0条件33从0x2404f34进入0x2404fac，以sdiv/msub求RoundCount%参数一，余0直接返回真；参数二不参与计算。
         case 33: return 参数一 > 0 && 状态.回合 % 参数一 === 0;
-        // 汇编锚：AI.checkCondition(0x2198320) 跳转表 entry33（条件码34）→case块0x2198820 取 BattleSys.get_RoundCount(0x229a0a8)，跳公共尾段0x21988f0 做 sdiv/msub 求 回合%参数一，余数非0即假（cbnz→0x2199900 返回0），余0则落 0x2198a10 走 get_TurnUseSkill 位检查（每回合一次门，与条件2共用尾段）；参数二不参与取模，故 34=纯周期整除（回合为参数一整数倍），区别于 38 的 (回合-参数二)%参数一 偏移周期。每回合一次的重复触发由引擎 触发模式/已执行 机制承载，此处只判周期。
+        // 3.0.0条件34从0x2404f5c进入0x2405008求RoundCount%参数一，余0跳0x2405128检查当前槽位的本回合已用位；参数二不参与取模。
         case 34: return 参数一 > 0 && 状态.回合 % 参数一 === 0;
-        // 汇编锚：checkCondition 跳转表 entry35（条件36）→case块0x21988a4 先 get_RoundCount cmp 参数一 b.lt假（回合>=参数一），再 (回合-参数二) sdiv/msub 参数一 余0真，落0x2198a10 get_TurnUseSkill 每回合一次门。与38同为偏移周期但下限独立取参数一（38下限=参数二>0?参数二:参数一），故36=(回合>=参数一)&&(回合-参数二)%参数一==0。SP2阶段组55051槽15(36参4,2)→回合6/10/14切回43232，与槽6(34参4)回合4/8/12切入55051交替。
+        // 3.0.0条件36在0x2404fe0要求回合≥参数一，0x2405004减参数二后求模，余0进入本回合行位门；条件35走同一周期公式但直接返回真。
         // 3.0.0 条件35在0x2404f80～0x2404fb8执行同一周期比较，余数为零时直接返回真。
         case 35: case 36: return 参数一 > 0 && 状态.回合 >= 参数一 && (状态.回合 - 参数二) % 参数一 === 0;
         case 38: {
@@ -106,7 +106,7 @@ export function 求值敌方条件(条件, 上下文) {
         // 3.0.0 checkCondition 的42、43先查参数一的整场位，45先查参数一的本回合位；42、45再走0x240512c查当前槽位的本回合位，43走0x2405154查当前槽位的整场位。
         case 42: case 43: return ((单位.AI状态?.已用位 || 0) >>> 参数一 & 1) === 1;
         case 45: return ((单位.AI状态?.本回合已用位 || 0) >>> 参数一 & 1) === 1;
-        // 汇编锚：checkCondition 跳转表 entry85（条件86）→case块0x2199398 构造描述符入共享尾段0x2199524 调 BattleSys.CheckEnemyAIAction@0x22c73dc（建临时角色转 AI.CheckEnemyAIAction@0x219aa28），取 AI+0x40 共享字典[参数一] 经 GetValueBitCount0_n 判 bit[参数二]==1；字典键=AI编号（u16@AI+0x14，get_HasUseSkill@0x2196ed8 以自身AI编号读同字典证实跨AI共享），flag=0 纯查询不消费（87-90为flag=1消费变体）。SP1莉央槽2(37885清除自伤被动)在汤AI43226执行槽3精力爆走(血线<50%)后触发，即"参数一指定AI的已用技能位[参数二]已置"，与75同掩码载体但查的是别的敌人。
+        // 3.0.0条件86/89/90经0x2405c4c调用BattleSys.CheckEnemyAIAction@0x253db94，再调AI.CheckEnemyAIAction@0x2407140，以w3=0只查询跨AI的整场位；AI.get_HasUseSkill@0x24035f0按自身AI编号读取+0x40字典，查询不会消费状态。
         // 3.0.0 条件89、90分别从0x2405ba0、0x2405bf0进入0x2405c3c，以w3=0查询跨AI整场位，0x2407220因此跳过清位，随后0x2405e00检查当前行的触发模式。
         case 86: case 89: case 90: {
             return 状态.敌人.some(项 => {
@@ -122,7 +122,7 @@ export function 求值敌方条件(条件, 上下文) {
         case 60: case 61: case 62: return (状态.我方动作计数?.[[枚举.普攻, 枚举.必杀, 枚举.防御][编号 - 60]] || 0) >= 参数一;
         // 3.0.0 条件99在0x2405ed0与0x2405fc0以敌方、比较方向-1和允许等号调用0x2513170，0x25133f8～0x25133fc比较层数≤参数二。
         case 98: case 99: case 100: case 101: {
-            // 条件98/100/101均调用ChkCharsSkillState(0x229c9b8)：首参1=玩家队伍、0=敌方队伍；98比较至少，100/101比较等值。有效层数=mergeTimes、<1时回退duration；模拟器按授予技能编号统一读取计数、状态标记和效果，101因此查询三名祈福敌人持有的纹章。
+            // 3.0.0 BattleSys.ChkCharsSkillState@0x2513170按首参1/0区分我方/敌方，以技能编号查状态并读取mergeTimes，少于1时回退duration；98比较至少，100/101比较等值。
             const 引用 = 原包机制.技能[参数一]?.效果;
             const 计数键 = 引用?.类型 === 枚举.计数 ? (引用.键 ?? 参数一) : null;
             return (编号 === 99 || 编号 === 101 ? 状态.敌人 : 状态.队伍).some(角色 => {

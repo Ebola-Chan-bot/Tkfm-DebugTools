@@ -2,8 +2,8 @@ import { 计算伤害值, 计算治疗值, 计算护盾值 } from './战斗数�
 import { 枚举, 枚举名, 易伤键, 易伤基, 职业易伤键, 来源易伤键, 来源易伤基, 登记语义名, 语义名, 模型版本, 水光易伤, 祝福键, 免疫键, 被控概率码, 层数免疫键, 减层免疫键, 清层保护键 } from './枚举.mjs';
 import { 敌方名称, 敌方全名, 敌方属性, 敌方编组, 当前关卡 } from './关卡数据.mjs';
 import { 敌方规则, 敌方基础冷却, 敌方行动次数, 匹配敌方规则, 条件解释 } from './敌方行动规则.mjs';
-import { 计算调教面板, 计算生命增益基准, 获取真实角色, 准备角色技能, 被动需星 } from './角色数据.mjs';
-import { 原包机制 as 原包关卡机制, 原包文本 } from './原包运行时.mjs';
+import { 计算调教面板, 获取真实角色, 准备角色技能, 被动需星 } from './角色数据.mjs';
+import { 原包机制 as 原包关卡机制, 原包文本, 原包关卡表 } from './原包运行时.mjs';
 
 // 防御基准减伤=DEFEND_REDUCE_RATE/RATE_DEMOMINATOR=5000/10000：BattleCalculator.SetParameters(VA=0x8002196764) 把 5000 写入静态+0x3c、10000 写入+0x0，GetDefendRate(VA=0x800218c980) 在防御键激活时取两者之商；防御Effect额外增益走 GetDefendBonusRate 的 [−0.5,+0.25] 钳制（内核 防御加成）。
 const 防御基准减伤 = 0.5;
@@ -354,6 +354,8 @@ export function 新建战斗(配置) {
     const 爱你 = 当前关卡(配置).编号 === 60161;
     if (!Array.isArray(配置.队伍) || 配置.队伍.length < 1 || 配置.队伍.length > 5) throw new Error('编队须有1至5位角色');
     if (new Set(配置.队伍.map(单位 => 单位.编号)).size !== 配置.队伍.length) throw new Error('队伍中不能有重复角色');
+    // 3.0.0 StartBattle@0x253dd44经GetStageBattleType@0x2b625f8将Stage_C的check bit0限级标记转为类型4；SetTeamCharData@0x25236c4在0x25242c8/0x25242cc比较原等级与关卡上限，较大或相等时改取上限，较小时保留原值；0x252442c～0x2524474单独读取原ELV，再于0x25249cc/0x2524a20把有效普通等级与ELV作为w1/w2传给GetAtk@0x2b6635c/GetHp@0x2b66054。
+    const 我方等级上限 = 原包关卡表.get(配置.关卡).我方等级上限;
     const 队伍 = 配置.队伍.map((单位, 位置) => {
         单位 = 准备角色技能(单位);
         const 档案 = 获取真实角色(单位.编号);
@@ -367,8 +369,8 @@ export function 新建战斗(配置) {
         if (!Number.isInteger(单位.冷却) || 单位.冷却 < 1 || 单位.冷却 > 50) throw new Error('必杀冷却须为 1 至 50');
         if (![枚举.攻击者, 枚举.治疗者, 枚举.守护者, 枚举.辅助者, 枚举.妨碍者].includes(单位.职业)) throw new Error('未知角色职业');
         if (![枚举.火, 枚举.水, 枚举.风, 枚举.光, 枚举.暗].includes(单位.属性)) throw new Error('未知角色属性');
-        const 面板 = 计算调教面板(单位);
-        return { ...structuredClone(单位), 名称: 档案.全名, 全名: 档案.全名, ...面板, 生命增益基准: 计算生命增益基准(单位), 防御技能: structuredClone(单位.防御 || []), 位置, 生命: 面板.生命上限, 已行动: false, 防御: false, nowCD: 0, 冷却剩余: 单位.冷却, 效果: [], 护盾: [], 续疗: [], 触发: [], 动态增益: [], 计数: {}, 统计: 空统计(), 幸运物: 0 };
+        const 面板 = 计算调教面板(单位, 我方等级上限);
+        return { ...structuredClone(单位), 名称: 档案.全名, 全名: 档案.全名, ...面板, 生命增益基准: 面板.生命上限, 防御技能: structuredClone(单位.防御 || []), 位置, 生命: 面板.生命上限, 已行动: false, 防御: false, nowCD: 0, 冷却剩余: 单位.冷却, 效果: [], 护盾: [], 续疗: [], 触发: [], 动态增益: [], 计数: {}, 统计: 空统计(), 幸运物: 0 };
     });
     const 编组 = 敌方编组(配置.关卡);
     if (夏日 && (!Array.isArray(配置.敌人) || 配置.敌人.length !== 编组.length || 配置.敌人.some((单位, 索引) => 单位.编号 !== 编组[索引]?.编号))) throw new Error('夏日尾声须配置五名正确的敌人');
@@ -1081,10 +1083,10 @@ function 选AI目标(状态, 来源, 目标码) {
             候选 = 存活.filter((单位, 位置) => 比例[位置] === 最优比例);
             break;
         }
-        // 3.0.0 目标65在0x2531afc遍历存活我方，0x240dbe0读取当前生命；SetAITarget于0x2531bb8保留更小值、0x2531fe4只在不同值时重建候选，故取当前生命最低者并保留并列。
+        // 3.0.0 SetAITarget的目标65从0x2531ae0进入，0x2531b64调用get_Atk@0x240dbe0，0x2531bb8以b.gt重建更高攻击候选，0x2531c74保留同攻击者；目标66才在0x2531f28用b.lt选择更低攻击。
         case 65: {
-            const 最低生命 = Math.min(...存活.map(单位 => 单位.生命));
-            候选 = 存活.filter(单位 => 单位.生命 === 最低生命);
+            const 最高攻击 = Math.max(...存活.map(当前攻击));
+            候选 = 存活.filter(单位 => 当前攻击(单位) === 最高攻击);
             break;
         }
         // SetAITarget按最大HP降序后各目标码只取一个下标：81第二高、82第三高、83第四高；人数不足时回退末位。81在人数≥2时走0x25344d8的get_Item(1)，82在人数≥3时走0x253450c的get_Item(2)，83在人数≥4时走0x2534540的get_Item(3)。

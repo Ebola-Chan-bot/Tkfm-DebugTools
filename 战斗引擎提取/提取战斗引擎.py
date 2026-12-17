@@ -4,7 +4,7 @@
 - 元数据解密：从 APK 内加密 global-metadata.dat 实时解密（AES-ECB + LZ4）
 - 方法表解析：覆盖 Assembly-CSharp 全部类型和方法
 - 战斗引擎定位：识别所有战斗相关类型及其方法
-- IL2CPP 代码恢复：可选，需要外部内存快照
+- IL2CPP 代码恢复：默认从当前APK的恢复流程取得代码注册表；也可显式提供已有快照
 
 不依赖 Temp 目录中任何预生成文件。
 """
@@ -14,7 +14,7 @@ import sys, os, struct, hashlib, zipfile, pathlib, csv, io, bisect, subprocess
 # IL2CPP 元数据格式魔术码（Unity IL2CPP 运行时 GlobalMetadataFileInternals.h 规范定义的格式标识，类似 ZIP 的 "PK"，非从 APK 提取）
 元数据魔数 = bytes.fromhex("af1bb1fa")
 
-# 战斗引擎相关类型名匹配规则（语义推断：从 IL2CPP 元数据扫描出的 13976 个类型中，经人工分析战斗引擎汇编代码后归纳出的类型名模式，非机械提取）
+# 战斗引擎相关类型名匹配规则（按输入APK的IL2CPP元数据读取类型表，匹配规则由人工分析归纳，不固定某一版本的类型总数）
 战斗类型模式 = [
     'BattleCalculator', 'TCharBattleData', 'TBattleChar',
     'TBattleEffect', 'TTriggerSkill', 'TSkillData', 'TSkillObj',
@@ -23,6 +23,12 @@ import sys, os, struct, hashlib, zipfile, pathlib, csv, io, bisect, subprocess
     'TPasstiveTriggerSkillData', 'TSpecialTriggerSkillData',
     'TBeforeRoundTriggerSkillData', 'TAfterRoundSkill',
 ]
+
+完整战斗类型 = {
+    'AI', 'BattleSys', 'BattlePhaseCtrl', 'TPlayerChar', 'GStageMgr',
+    'TStageData', 'TEventStageData', 'TStageTeamData', 'TBattleData',
+    'TMonsterGroupData', 'TMonsterData',
+}
 
 # 关键方法名（语义推断：从战斗引擎汇编中人工识别出的核心逻辑入口，用于高亮标记。方法名本身取自元数据，但“哪些算关键”由逆向分析确定）
 关键方法名 = [
@@ -54,6 +60,12 @@ import sys, os, struct, hashlib, zipfile, pathlib, csv, io, bisect, subprocess
     },
     'BattleSys': {'get_LiveTeamCharDatas', 'get_LiveEnemyCharDatas', 'SelectEnemyToClearSPAction'},
     'BattlePhaseCtrl': {'Emulator_CheckPhase'},
+    'GData': {
+        'LoadStageData', 'GetStageData', 'LoadEventStageData', 'GetEventStageData',
+        'LoadBattleData', 'GetBattleData', 'LoadMonsterGroupData', 'GetMonsterGroupData',
+        'LoadStageTeamData', 'GetStageTeamData', 'LoadAssignPartyData', 'GetAssignPartyData',
+    },
+    'ValueUtil': {'GetBit0_7', 'GetValueBitCount0_n'},
 }
 
 AI跳表产物 = {
@@ -169,6 +181,7 @@ def 解析元数据(元数据: bytes):
         decl_type = struct.unpack_from("<I", 元数据, b + 4)[0]
         ret_type = struct.unpack_from("<I", 元数据, b + 8)[0]
         param_start = struct.unpack_from("<I", 元数据, b + 16)[0]
+        泛型容器 = struct.unpack_from("<i", 元数据, b + 20)[0]
         token = struct.unpack_from("<I", 元数据, b + 24)[0]
         flags = struct.unpack_from("<H", 元数据, b + 28)[0]
         iflags = struct.unpack_from("<H", 元数据, b + 30)[0]
@@ -177,6 +190,7 @@ def 解析元数据(元数据: bytes):
         方法列表.append({
             "索引": i, "名称": 读字符串(name_idx), "声明类型": decl_type,
             "返回类型": ret_type, "参数起始": param_start,
+            "泛型容器": 泛型容器,
             "令牌": token, "标志": flags, "内部标志": iflags,
             "槽位": slot, "参数数量": param_count,
         })
@@ -225,6 +239,9 @@ def 查找战斗类型(类型表: dict):
     战斗类型表 = {}
     for idx, t in 类型表.items():
         完整名 = f"{t['命名空间']}.{t['名称']}" if t["命名空间"] else t["名称"]
+        if t['名称'] in 完整战斗类型:
+            战斗类型表[idx] = {**t, "完整名": 完整名}
+            continue
         for 匹配模式 in 战斗类型模式:
             if 匹配模式 in t["名称"]:
                 战斗类型表[idx] = {**t, "完整名": 完整名}
@@ -384,12 +401,17 @@ def 从目标内存恢复代码(目标数据: bytes, 输出目录: pathlib.Path,
         旧文件.unlink()
     待导出跳表 = []
     已提取数 = 0
+    无独立入口数 = 0
 
     for m in 战斗方法列表:
         idx = m["索引"]
         if idx >= 方法数量:
             continue
         虚拟地址 = struct.unpack_from("<Q", 目标数据, 方法指针表 - 基址 + idx * 8)[0]
+        if 虚拟地址 == 0 and m["泛型容器"] >= 0:
+            无独立入口数 += 1
+            print(f"  泛型定义无独立入口：{m.get('_类型', '?')}.{m['名称']}（索引{idx}，泛型容器{m['泛型容器']}）")
+            continue
         off = 虚拟地址 - 基址
         if off < 0 or off + 16 > len(目标数据):
             continue
@@ -420,9 +442,10 @@ def 从目标内存恢复代码(目标数据: bytes, 输出目录: pathlib.Path,
                 f.write(f"0x{ins.address:x}: {ins.mnemonic:8s} {ins.op_str}\n")
         已提取数 += 1
 
-    print(f"  反汇编完成: {已提取数}/{len(战斗方法列表)} 个方法 → {汇编目录}")
-    if 已提取数 != len(战斗方法列表):
-        print(f"  [X] 有 {len(战斗方法列表) - 已提取数} 个战斗方法未能导出，不将部分结果标为成功")
+    应提取数 = len(战斗方法列表) - 无独立入口数
+    print(f"  反汇编完成: {已提取数}/{应提取数} 个独立方法，{无独立入口数} 个泛型定义无独立入口 → {汇编目录}")
+    if 已提取数 != 应提取数:
+        print(f"  [X] 有 {应提取数 - 已提取数} 个战斗方法未能导出，不将部分结果标为成功")
         return False
     for 路径, 码名, 首码, 表起点, 地址列 in 待导出跳表:
         with 路径.open('w', encoding='utf-8-sig', newline='') as 文件:
@@ -595,7 +618,7 @@ def 主函数():
     if 代码恢复成功:
         print(f"  提取完成。输出目录: {输出目录}")
     else:
-        print(f"  提取未完成：仅元数据与方法表就绪，汇编代码未导出（详见上方原因）。输出目录: {输出目录}")
+        print(f"  提取未完成：元数据与方法表就绪，汇编产物未通过完整性校验（详见上方原因）。输出目录: {输出目录}")
     print(f"{'='*60}")
     # 代码未导出属于任务失败，必须以非零码退出，避免上层靠退出码误判为成功
     if not 代码恢复成功:

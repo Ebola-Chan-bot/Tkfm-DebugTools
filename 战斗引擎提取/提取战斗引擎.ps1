@@ -5,7 +5,7 @@
   基于已验证的提取管线：
   1. 从 APK 解压 libil2cpp.so、global-metadata.dat、native libs
   2. AES-ECB + LZ4 解密元数据，解析方法表
-  3. 从内存快照/离线 dump 恢复 IL2CPP 解密后代码
+    3. 默认从当前 APK 的代码恢复流程取得 IL2CPP 汇编；可显式指定已有快照
   4. 按方法 token 反查地址，反汇编战斗引擎方法
   全部输出（APK解压/元数据明文/解密快照/战斗汇编/摘要.txt 等）集中在输出目录，自产文件一律中文命名
 
@@ -19,7 +19,7 @@
 .PARAMETER PythonPath
   可选的 Python 或 Miniconda 环境 python.exe 路径；不提供时探测普通 Python、Conda 环境变量、conda env list、常见目录及环境登记文件，并跳过不能实际运行的命令
 .EXAMPLE
-  .\提取战斗引擎.ps1 -ApkPath "D:\天下布魔\天下布魔-2.3.0-erolabs-com.pinkcore.tkfm.erolabs.apk"
+    .\提取战斗引擎.ps1 -ApkPath "<APK目录>\天下布魔-3.0.0-erolabs-com.pinkcore.tkfm.erolabs.apk"
 #>
 [CmdletBinding()]
 param(

@@ -3,8 +3,7 @@ import { 枚举, 枚举名, 易伤键, 来源易伤键, 登记语义名, 语义�
 // 本模块只做数学：输入「增益槽」（由战斗引擎从各角色增益数组聚合而来）与基础数值，输出伤害/治疗/护盾结算量。
 // 不含任何角色、技能、关卡特例，也不读写战斗状态；数据与引擎的分离正是原包 BattleCalculator 与 BattleSys 的分界。
 //
-// 公式来源：从天下布魔 2.3.0 APK（IL2CPP）反汇编的 BattleCalculator.GetDamageValue / GetHealValue / GetShieldValue
-// 及各 GetXxxBonusRate 逐条反推，见 战斗引擎提取/全自动测试/battle_asm/。取整时点、钳制上下限均按汇编逐条对齐。
+// 公式来源：从天下布魔3.0.0 APK（IL2CPP）反汇编的BattleCalculator.GetDamageValue@0x80023f50c8、GetHealValue@0x80023f6664、GetShieldValue@0x80023f6c84及各GetXxxBonusRate逐条反推；取整时点与钳制上下限均按3.0.0汇编对齐。
 
 // ── 取整与钳制 ─────────────────────────────────────────────────────────────
 // IL2CPP 的 double→int64 是向 −∞ 取整（frintm+fcvtms）；溢出到 +∞ 时 conv 哨兵为 INT64_MIN，随后被钳制吸收。
@@ -59,7 +58,7 @@ export function 破防加成(攻槽, 守槽) {
     return Math.max(-0.25, (Number(攻槽.破防加成) || 0) - (Number(守槽.破防加成) || 0));
 }
 
-// GetPropertyRate@0x23f943c：克制取静态+0x28（5000/10000），被克取+0x14（−2500/10000），其余关系为0；光打风不命中光暗互克分支。
+// 3.0.0 BattleCalculator.SetParameters@0x8002402b7c将5000写入静态+0x14、-2500写入+0x28、10000写入+0x0；GetPropertyRate@0x80023f943c的克制分支读取+0x14，被克分支读取+0x28，其余关系为0，光打风不命中光暗互克分支。
 export function 属性克制率(攻槽, 守槽, 收集类别 = null) {
     const 克制 = { [枚举.火]: 枚举.风, [枚举.风]: 枚举.水, [枚举.水]: 枚举.火, [枚举.光]: 枚举.暗, [枚举.暗]: 枚举.光 };
     const 攻 = 攻槽.属性, 守 = 守槽.属性;
@@ -127,7 +126,7 @@ export function 计算伤害值(入) {
     const F1 = 1 + 增益率(变化率);
     // F2 = 1 + 其他加成：按效果大类门控的成对增益槽（职业易伤/来源易伤等），未接入数据时为 0。
     const F2 = 1 + 其他加成(攻槽, 守槽, 类别);
-    // GetDamageValue@0x23f548c～0x23f5494：F3=1+GetPropertyRate×(1+GetPropertyBonusRate)，攻守的相克增减只缩放克制率。
+    // 3.0.0 BattleCalculator.GetDamageValue@0x80023f50c8分别调用GetPropertyRate@0x80023f943c与GetPropertyBonusRate@0x80023f9734后计算F3=1+克制率×(1+属性加成)，攻守的相克增减只缩放克制率。
     const F3 = 1 + 属性克制率(攻槽, 守槽, 收集类别) * (1 + 属性加成(攻槽, 守槽));
     // F4 = 1 + 破防率 + 破防加成。
     const F4 = 1 + 破防率(守槽) + 破防加成(攻槽, 守槽);
