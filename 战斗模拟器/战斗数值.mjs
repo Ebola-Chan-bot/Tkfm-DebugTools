@@ -142,8 +142,8 @@ export function 计算伤害值(入) {
     const F9 = 1 + 增益率(守槽?.PvP受伤加成 ?? 0);
 
     const 乘区 = [F1, F2, F3, F4, F5, F6, F7, F8, F9];
-    const 乘积 = 乘区.reduce((积, 项) => 积 * Math.max(0, 项), 1);
-    const D = 向下取整(基础 * 乘积);
+    // 3.0.0 GetDamageValue@0x23f544c～0x23f54d0 将每个乘区依次乘入 d0 的伤害基数，0x23f54e0 才向下取整；先合并倍率会改变整数边界的结果。
+    const D = 向下取整(乘区.reduce((值, 项) => 值 * Math.max(0, 项), 基础));
 
     // 尾段：result = clamp(fixedAdd + ⌊(1 + 伤害变化率) × D⌋, 0, INT32_MAX)。
     // 伤害变化率规则来自目标的阈值规则表（GetDamageChangeRate），未接入时为 0。
